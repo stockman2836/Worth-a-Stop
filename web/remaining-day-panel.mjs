@@ -4,6 +4,7 @@ import { todayIn } from './day-agenda.mjs';
 import { placeName } from './place-name.mjs';
 import { withTripEndpoints } from './return-trip.mjs';
 import { iconLabel } from './icons.mjs';
+import { remainingAlternativesPanel } from './remaining-alternatives-panel.mjs';
 
 const copy = {
   ru: { title: 'Планы изменились? Пересобрать остаток дня', time: 'Продолжить с (местное время)', now: 'Сейчас', pick: 'Где я сейчас — выбрать на карте',
@@ -25,6 +26,8 @@ const copy = {
     suggestion: 'Оставшийся день — предложение', apply: 'Применить оставшийся маршрут', map: 'Показать предложение на карте',
     applied: 'Оставшийся маршрут применён. Старт и время обновлены, пройденное сохранено в истории.',
     note: 'Использованы сохранённые данные выбранных остановок; переходы проверены заново. Исходный план изменится после применения.',
+    replacementNote: 'Добавленные замены взяты из подборки OSM; их часы работы и все последующие остановки проверены заново.',
+    replacementStale: 'Для замен использована сохранённая подборка мест.',
     unknown: 'У некоторых остановок часы работы требуют проверки по источнику.', fits: 'Открыто на всё посещение', partial: 'Проверены не все варианты или переходы.',
     removed: 'Не вошли в предложение', removedNote: 'Эти необязательные остановки будут убраны из оставшегося плана только после применения.',
     returnTitle: 'Возвращение', origin: 'Текущая точка', required: 'Обязательно', event: 'Событие', pause: 'Пауза',
@@ -50,6 +53,8 @@ const copy = {
     suggestion: 'Remaining day — suggestion', apply: 'Apply remaining route', map: 'Preview remaining route on map',
     applied: 'Remaining route applied. Start and time updated; completed stops kept in history.',
     note: 'Uses saved data for your chosen stops; walking routes are checked again. Your itinerary changes only after applying.',
+    replacementNote: 'Added replacements come from OSM suggestions; their hours and all later stops have been checked again.',
+    replacementStale: 'Replacements use saved place suggestions.',
     unknown: 'Some opening hours need checking with the source.', fits: 'Open throughout the visit', partial: 'Some options or routes could not be checked.',
     removed: 'Omitted from the suggestion', removedNote: 'These optional stops are removed from the remaining itinerary only after applying.',
     returnTitle: 'Return', origin: 'Current point', required: 'Must visit', event: 'Event', pause: 'Break',
@@ -58,7 +63,7 @@ const copy = {
     returned: (t, by) => `Return: ${t} · Arrive no later than ${by}`, finished: 'No visits remain. Check the walk back if return is enabled.' },
 };
 
-export function remainingDayPanel(city, language, itinerary, timeline, signal, getPreferences) {
+export function remainingDayPanel(city, language, itinerary, timeline, signal, getPreferences, storage) {
   const text = copy[language];
   const element = document.createElement('details'); element.className = 'remaining-day';
   const summary = document.createElement('summary'); iconLabel(summary, 'undo-2', text.title);
@@ -96,11 +101,17 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
   const clock = new Intl.DateTimeFormat(language, { timeZone: city.timezone || 'UTC', hour: '2-digit', minute: '2-digit' });
   const coordinate = new Intl.NumberFormat(language, { maximumFractionDigits: 5 });
   let day, point = null, active, expected, proposal, signature;
+  const replacements = remainingAlternativesPanel(language, signal, result => {
+    if (!proposal || fingerprint() !== signature) { invalidate(); return false; }
+    timeline.clearDraft(); renderProposal(result); return true;
+  }, storage);
+  omitted.after(replacements.element);
   function button(label, action) { const value = document.createElement('button'); value.type = 'button'; value.textContent = label; value.addEventListener('click', action); return value; }
   const fingerprint = () => JSON.stringify([itinerary.context(), time.value, point, getPreferences()]);
   function showPoint() { pointNote.textContent = point ? `${text.point}: ${coordinate.format(point.latitude)} · ${coordinate.format(point.longitude)}` : text.missing; }
   function clear() {
     active?.abort(); active = proposal = expected = signature = undefined;
+    replacements.clear();
     preview.hidden = true; list.replaceChildren(); omitted.replaceChildren(); run.disabled = false; cancel.hidden = true;
     message.removeAttribute('aria-busy'); timeline.clearDraft();
   }
@@ -118,6 +129,39 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
     }
     invalidate();
   }
+  function renderProposal(result) {
+    proposal = result; list.replaceChildren(); omitted.replaceChildren();
+    message.textContent = text.summary(result.stops.length, clock.format(result.finish));
+    note.textContent = [text.note, result.replacements?.length && text.replacementNote, result.replacementStale && text.replacementStale,
+      !result.stops.length && text.finished, result.unverifiedHours > 0 && text.unknown,
+      (result.limited || result.failedRoutes || result.replacementIncomplete) && text.partial,
+      result.returnTrip && text.returned(clock.format(result.returnTrip.arrival), clock.format(result.returnTrip.deadline))].filter(Boolean).join(' ');
+    for (const entry of result.entries) {
+      const item = document.createElement('li'); const when = document.createElement('span'); when.className = 'event-time';
+      when.textContent = clock.format(entry.visitStart) + '–' + clock.format(entry.departure);
+      const link = document.createElement('a'); link.href = entry.stop.url; link.textContent = placeName(entry.stop, language);
+      const detail = document.createElement('p'); detail.dataset.hours = entry.hours;
+      detail.textContent = [entry.stop.required && text.required, entry.stop.type === 'event' && text.event,
+        entry.stop.type === 'pause' && text.pause, text.walk(entry.walkingMinutes), entry.waiting > 0 && text.wait(entry.waiting),
+        (entry.hours === 'fits' || entry.venueHours === 'fits') && text.fits,
+        (entry.hours === 'unknown' || entry.venueHours === 'unknown') && text.unknown].filter(Boolean).join(' · ');
+      item.append(when, link, detail); list.append(item);
+    }
+    if (result.removed.length) {
+      const heading = document.createElement('h4'); heading.textContent = text.removed;
+      const explanation = document.createElement('p'); explanation.textContent = text.removedNote;
+      const removed = document.createElement('ul');
+      for (const stop of result.removed) {
+        const item = document.createElement('li'), link = document.createElement('a'); link.href = stop.url; link.textContent = placeName(stop, language); item.append(link);
+        const replacement = result.replacements?.find(value => value.removedId === stop.id);
+        const chosen = replacement && result.stops.find(value => value.id === replacement.stopId);
+        if (chosen) { const added = document.createElement('a'); added.href = chosen.url; added.textContent = placeName(chosen, language); item.append(' → ', added); }
+        removed.append(item);
+      }
+      omitted.append(heading, explanation, removed);
+    }
+    preview.hidden = false;
+  }
   async function generate() {
     clear(); expected = itinerary.context(); signature = fingerprint();
     const controller = new AbortController(); active = controller;
@@ -132,30 +176,8 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
         message.textContent = [text.conflict, stop && (stop.type === 'return' ? text.returnTitle : placeName(stop, language)), text.reasons[code]].filter(Boolean).join(' ');
         return;
       }
-      proposal = result;
-      message.textContent = text.summary(result.stops.length, clock.format(result.finish));
-      note.textContent = [text.note, !result.stops.length && text.finished, result.unverifiedHours > 0 && text.unknown,
-        (result.limited || result.failedRoutes) && text.partial,
-        result.returnTrip && text.returned(clock.format(result.returnTrip.arrival), clock.format(result.returnTrip.deadline))].filter(Boolean).join(' ');
-      for (const entry of result.entries) {
-        const item = document.createElement('li'); const when = document.createElement('span'); when.className = 'event-time';
-        when.textContent = clock.format(entry.visitStart) + '–' + clock.format(entry.departure);
-        const link = document.createElement('a'); link.href = entry.stop.url; link.textContent = placeName(entry.stop, language);
-        const detail = document.createElement('p'); detail.dataset.hours = entry.hours;
-        detail.textContent = [entry.stop.required && text.required, entry.stop.type === 'event' && text.event,
-          entry.stop.type === 'pause' && text.pause, text.walk(entry.walkingMinutes), entry.waiting > 0 && text.wait(entry.waiting),
-          (entry.hours === 'fits' || entry.venueHours === 'fits') && text.fits,
-          (entry.hours === 'unknown' || entry.venueHours === 'unknown') && text.unknown].filter(Boolean).join(' · ');
-        item.append(when, link, detail); list.append(item);
-      }
-      if (result.removed.length) {
-        const heading = document.createElement('h4'); heading.textContent = text.removed;
-        const explanation = document.createElement('p'); explanation.textContent = text.removedNote;
-        const removed = document.createElement('ul');
-        for (const stop of result.removed) { const item = document.createElement('li'); const link = document.createElement('a'); link.href = stop.url; link.textContent = placeName(stop, language); item.append(link); removed.append(item); }
-        omitted.append(heading, explanation, removed);
-      }
-      preview.hidden = false;
+      renderProposal(result);
+      replacements.start(result, { ...getPreferences(), timeZone: city.timezone, savedStops: expected.stops });
     } catch (error) {
       if (active !== controller || signal.aborted) return;
       message.textContent = error.name === 'TimeoutError' ? text.timeout : text.error;

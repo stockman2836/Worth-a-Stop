@@ -71,7 +71,7 @@ export function cityWorkspace(city, language, calendarCopy, storage, signal, sel
   const autoPlan = autoPlanPanel(city, language, itinerary, places, storage, signal, selection?.pace, selection?.interests);
   trip.append(autoPlan.controls);
   const remaining = remainingDayPanel(city, language, itinerary, places, signal,
-    () => ({ pace: autoPlan.getPace(), interests: autoPlan.getInterests(), pause: autoPlan.getPause() }));
+    () => ({ pace: autoPlan.getPace(), interests: autoPlan.getInterests(), pause: autoPlan.getPause() }), storage);
   for (const event of ['change', 'click']) autoPlan.controls.addEventListener(event, remaining.invalidate, { signal });
 
   const grid = document.createElement('div');

@@ -11,6 +11,10 @@ import { planRequiredVisits } from './required-plan.mjs';
 
 export const paces = { relaxed: { factor: 1.3, stops: 4, walk: 25 }, balanced: { factor: 1, stops: 6, walk: 35 }, active: { factor: .8, stops: 8, walk: 45 } };
 const visits = { museum: 75, gallery: 50, cathedral: 40, castle: 60, park: 35, garden: 35, viewpoint: 20, marketplace: 30 };
+export function estimatedVisitMinutes(category, pace = 'balanced') {
+  if (!Object.hasOwn(paces, pace)) throw Error('Invalid pace');
+  return Math.round(((visits[category] || 40) * paces[pace].factor) / 5) * 5;
+}
 
 function distance(a, b) {
   if (!a || !b) return 0;
@@ -42,7 +46,7 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
     const stop = itineraryStop({ ...item, ...(source && { hours: source.hours, names: source.names }), required: true }, 'place');
     if (ids.has(stop.id)) continue;
     if (item.duration !== null && item.duration !== undefined && (!Number.isInteger(item.duration) || item.duration < 1 || item.duration > 1440)) throw Error('Invalid required duration');
-    stop.duration = item.duration ?? Math.round(((visits[source?.category] || 40) * profile.factor) / 5) * 5;
+    stop.duration = item.duration ?? estimatedVisitMinutes(source?.category, pace);
     candidates.push({ stop, category: source?.category || 'attraction', interests: matchingInterests(source?.category, interests), order: candidates.length });
     ids.add(stop.id);
   }
@@ -61,7 +65,7 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
         if (ids.has(stop.id)) continue;
         if (type === 'event' && ([3, 4, 5, 6].includes(item.status) || !Number.isFinite(stop.start) ||
             !Number.isFinite(stop.end) || stop.end <= stop.start || stop.start < start || stop.end > end)) { skippedEvents++; continue; }
-        if (type === 'place') stop.duration = Number.isInteger(item.duration) && item.duration >= 1 && item.duration <= 1440 ? item.duration : Math.round(((visits[item.category] || 40) * profile.factor) / 5) * 5;
+        if (type === 'place') stop.duration = Number.isInteger(item.duration) && item.duration >= 1 && item.duration <= 1440 ? item.duration : estimatedVisitMinutes(item.category, pace);
         candidates.push({ stop, category: item.category || type, interests: type === 'place' ? matchingInterests(item.category, interests) : [], order: candidates.length });
         ids.add(stop.id);
       } catch { if (type === 'event') skippedEvents++; }

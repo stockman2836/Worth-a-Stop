@@ -11,6 +11,8 @@ import { createNameTranslator } from '../src/name-translator.mjs';
 import { createMealSearch } from '../src/meal-search.mjs';
 
 const assets = new Map([
+  ['/remaining-alternatives.mjs', ['../src/remaining-alternatives.mjs', 'text/javascript']],
+  ['/remaining-alternatives-panel.mjs', ['../web/remaining-alternatives-panel.mjs', 'text/javascript']],
   ['/remaining-day.mjs', ['../src/remaining-day.mjs', 'text/javascript']],
   ['/remaining-day-panel.mjs', ['../web/remaining-day-panel.mjs', 'text/javascript']],
   ['/required-plan.mjs', ['../src/required-plan.mjs', 'text/javascript']],

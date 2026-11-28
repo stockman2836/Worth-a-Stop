@@ -545,6 +545,12 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 .remaining-preview { margin-top: 1rem; padding: .8rem; }
 .remaining-omitted { border-top: 1px solid var(--line); margin-block: 1rem; }
 .remaining-omitted h4 { font-size: .8rem; color: var(--warning); }
+.remaining-alternatives { border-top: 1px solid var(--line); margin-block: 1rem; padding-top: .8rem; }
+.remaining-alternatives h4 { font-size: .85rem; margin-top: 0; }
+.remaining-alternatives-list { list-style: none; padding: 0; display: grid; gap: .8rem; }
+.remaining-alternatives-list li { border-top: 1px solid var(--line); padding-top: .8rem; }
+.remaining-alternatives-list p[data-hours="unknown"] { color: var(--warning); }
+.undo-remaining-alternative { margin: .4rem; }
 .complete-stop { float: right; }
 .itinerary-history { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1rem; }
 .itinerary-history li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem 0; }

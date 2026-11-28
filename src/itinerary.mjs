@@ -5,7 +5,8 @@ import { validTerritory } from './territory.mjs';
 import { plannedPause } from './planned-pause.mjs';
 
 export function itineraryStop(item, type) {
-  if (type === 'pause') return plannedPause({ kind: item.pauseKind, start: item.start, end: item.end, duration: item.duration }, item.location, item.mealVenue);
+  if (type === 'pause') return { ...plannedPause({ kind: item.pauseKind, start: item.start, end: item.end, duration: item.duration }, item.location, item.mealVenue),
+    ...(item.completed === true && { completed: true }) };
   const title = item.title || item.name;
   const url = new URL(item.url);
   if (!['place', 'event'].includes(type) || typeof title !== 'string' || !title.trim() || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
@@ -18,6 +19,7 @@ export function itineraryStop(item, type) {
     names: item.names || {}, venue: item.venue || null, start, end, duration: null,
     hours: type === 'place' && typeof item.hours === 'string' ? item.hours : null, ...(location && { location }),
     ...(type === 'place' && item.required === true && { required: true }),
+    ...(item.completed === true && { completed: true }),
     ...(type === 'place' && validTerritory(item.territory) && { territory: item.territory }) };
 }
 
@@ -59,8 +61,8 @@ export function itineraryStore(cityId, storage) {
   }
   return {
     read,
-    replaceAll(day, proposed, expected) {
-      if (!Array.isArray(proposed) || !proposed.length) throw Error('Invalid proposed plan');
+    replaceAll(day, proposed, expected, { allowEmpty = false, preserveScheduled = false } = {}) {
+      if (!Array.isArray(proposed) || !proposed.length && !allowEmpty || proposed.some(stop => stop.completed)) throw Error('Invalid proposed plan');
       const stops = proposed.map(stop => {
         const valid = itineraryStop(stop, stop.type);
         if (stop.id !== valid.id || stop.duration !== null && (!Number.isInteger(stop.duration) || stop.duration < 1 || stop.duration > 1440)) throw Error('Invalid proposed stop');
@@ -69,8 +71,11 @@ export function itineraryStore(cityId, storage) {
       if (new Set(stops.map(stop => stop.id)).size !== stops.length) throw Error('Duplicate proposed stops');
       return change(day, current => {
         if (JSON.stringify(current) !== JSON.stringify(expected)) throw Error('Plan changed');
-        if (current.some(stop => stop.required && !stops.some(next => next.id === stop.id && next.required))) throw Error('Required stop missing');
-        return stops;
+        if (current.some(stop => !stop.completed && stop.required && !stops.some(next => next.id === stop.id && next.required))) throw Error('Required stop missing');
+        if (preserveScheduled && current.some(stop => !stop.completed && ['event', 'pause'].includes(stop.type) &&
+          !stops.some(next => next.id === stop.id))) throw Error('Scheduled stop missing');
+        if (current.some(stop => stop.completed && stops.some(next => next.id === stop.id))) throw Error('Completed stop repeated');
+        return [...current.filter(stop => stop.completed), ...stops];
       });
     },
     add(day, stop) {
@@ -100,6 +105,16 @@ export function itineraryStore(cityId, storage) {
         return stops;
       });
     },
+    complete(day, id, value) {
+      if (typeof value !== 'boolean') throw Error('Invalid completed flag');
+      return change(day, stops => {
+        const stop = stops.find(stop => stop.id === id);
+        if (!stop) throw Error('Invalid completed stop');
+        if (value) stop.completed = true;
+        else delete stop.completed;
+        return [...stops.filter(stop => stop.completed), ...stops.filter(stop => !stop.completed)];
+      });
+    },
     swapAdjacent(day, id, expected) {
       return change(day, stops => {
         if (JSON.stringify(stops) !== JSON.stringify(expected)) throw Error('Plan changed');
@@ -111,10 +126,10 @@ export function itineraryStore(cityId, storage) {
     },
     move(day, id, direction) {
       return change(day, stops => {
-        const index = stops.findIndex(stop => stop.id === id);
-        const target = index + direction;
-        if (index >= 0 && target >= 0 && target < stops.length && [-1, 1].includes(direction)) {
-          [stops[index], stops[target]] = [stops[target], stops[index]];
+        const active = stops.map((stop, index) => !stop.completed ? index : -1).filter(index => index >= 0);
+        const index = active.findIndex(index => stops[index].id === id), target = index + direction;
+        if (index >= 0 && target >= 0 && target < active.length && [-1, 1].includes(direction)) {
+          [stops[active[index]], stops[active[target]]] = [stops[active[target]], stops[active[index]]];
         }
         return stops;
       });

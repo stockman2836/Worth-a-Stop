@@ -14,7 +14,8 @@ export function returnStop(point, title = 'Return', deadline) {
     ...(Number.isFinite(deadline) && { deadline }) };
 }
 
-export function withTripEndpoints(stops, origin, trip, { originTitle = 'Start', returnTitle = 'Return', deadline } = {}) {
+export function withTripEndpoints(stops, origin, trip, { originTitle = 'Start', returnTitle = 'Return', deadline, returnWhenEmpty = false } = {}) {
+  if (!stops.length && origin && trip?.point && returnWhenEmpty) return withStartingPoint([returnStop(trip.point, returnTitle, deadline)], origin, originTitle);
   const route = withStartingPoint(stops, origin, originTitle);
   return stops.length && trip?.point ? [...route, returnStop(trip.point, returnTitle, deadline)] : route;
 }

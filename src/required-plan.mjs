@@ -7,13 +7,14 @@ import { plannedPause } from './planned-pause.mjs';
 // Both stages use the same full schedule check; neither can discard an anchor.
 export async function planRequiredVisits({ candidates, start, end, timeZone, origin, destination, returnDeadline,
   returnTrip, pauseOptions, profile, interests }, { legTo, signal, onProgress }) {
-  const required = candidates.filter(candidate => candidate.stop.required);
-  const optional = candidates.filter(candidate => !candidate.stop.required);
+  const required = candidates.filter(candidate => candidate.stop.required || candidate.mandatory);
+  const optional = candidates.filter(candidate => !required.includes(candidate));
   let attempts = 0, limited = false, conflict;
   const hoursCache = new Map();
   function hoursFor(stop, timing) {
-    const key = JSON.stringify([stop.hours, timing.arrival, timing.departure]);
-    if (!hoursCache.has(key)) hoursCache.set(key, visitOpeningState(stop.hours, timing.arrival, timing.departure, timeZone).state);
+    const arrival = stop.type === 'pause' ? timing.visitStart : timing.arrival;
+    const key = JSON.stringify([stop.hours, arrival, timing.departure]);
+    if (!hoursCache.has(key)) hoursCache.set(key, visitOpeningState(stop.hours, arrival, timing.departure, timeZone).state);
     return hoursCache.get(key);
   }
   const fail = (code, stop) => ({ conflict: { code, ...(stop && { stop }) } });
@@ -37,12 +38,14 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
       }
       if (stop.type === 'origin') continue;
       if (timing.reason || timing.late || timing.departure > end) return fail(stop.type === 'pause' ? 'pause' : 'time', stop);
-      if (stop.type === 'event' && timing.waiting > 60) return fail('time', stop);
+      const candidate = candidates.find(candidate => candidate.stop.id === stop.id);
+      if (stop.type === 'event' && timing.waiting > 60 && !candidate?.mandatory) return fail('time', stop);
+      const venueHours = stop.mealVenue ? hoursFor(stop, timing) : null;
       const hours = stop.type === 'place' ? hoursFor(stop, timing) : stop.type === 'pause' ? 'pause' : 'event';
       if (!['fits', 'unknown', 'pause', 'event'].includes(hours)) return fail(hours, stop);
-      const candidate = candidates.find(candidate => candidate.stop.id === stop.id);
+      if (venueHours && !['fits', 'unknown'].includes(venueHours)) return fail(venueHours, stop);
       const category = candidate?.category;
-      entries.push({ stop, ...timing, hours, walkingMinutes: i ? Math.ceil(legs[i - 1].duration / 60) : 0,
+      entries.push({ stop, ...timing, hours, ...(venueHours && { venueHours }), walkingMinutes: i ? Math.ceil(legs[i - 1].duration / 60) : 0,
         variety: stop.type === 'place' && !categories.has(category), interests: candidate?.interests ?? [] });
       if (category) categories.add(category);
     }
@@ -50,8 +53,8 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
     if (finish > returnDeadline) return fail(destination ? 'return' : 'time', destination);
     return { stops, entries, legs, start, end, finish, interests, walkingLimit: profile.walk,
       walkingMinutes: legs.reduce((sum, leg) => sum + Math.ceil(leg.duration / 60), 0),
-      unverifiedHours: entries.filter(entry => entry.hours === 'unknown').length,
-      ...(pauseOptions && { pause: stops.find(stop => stop.type === 'pause') }),
+      unverifiedHours: entries.filter(entry => entry.hours === 'unknown' || entry.venueHours === 'unknown').length,
+      ...(stops.some(stop => stop.type === 'pause') && { pause: stops.find(stop => stop.type === 'pause') }),
       ...(returnTrip && { returnTrip: { stop: destination, arrival: finish, leg: legs.at(-1),
         deadline: returnDeadline, bufferMinutes: returnTrip.bufferMinutes } }) };
   }
@@ -88,7 +91,8 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
   if (!initial) return { requiredConflict: limited ? { code: 'search-limit' } : conflict, stops: [], entries: [], limited };
   let { sequence, result } = initial;
   onProgress({ stops: sequence.length });
-  while (!limited && sequence.length < Math.max(profile.stops, required.length)) {
+  const visitCount = items => items.filter(candidate => candidate.stop.type !== 'pause').length;
+  while (!limited && visitCount(sequence) < Math.max(profile.stops, visitCount(required))) {
     let best;
     for (const candidate of optional.filter(candidate => !sequence.includes(candidate))) {
       for (let at = 0; at <= sequence.length && !limited; at++) {

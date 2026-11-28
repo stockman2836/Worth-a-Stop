@@ -13,9 +13,11 @@ import { timeMemory as unsavedTimes } from './city-plan-state.mjs';
 import { icon, iconLabel } from './icons.mjs';
 import { returnTripPanel } from './return-trip-panel.mjs';
 import { withTripEndpoints } from './return-trip.mjs';
+import { eventLocation } from './event-location.mjs';
 
 const copy = {
   ru: { title: 'План дня', date: 'Дата плана', add: 'Добавить в план', empty: 'Добавьте места и события из подборки.',
+    completed: 'Выполнено', history: 'Уже пройдено', restore: 'Вернуть в оставшийся план',
     required: 'Обязательно посетить', requiredHint: 'Автоплан сохранит это место. Чтобы предложить замену, сначала сними закрепление.',
     pauseMinutes: 'Длительность паузы, мин', pauseStart: 'Начало паузы', pauseLate: 'Окончание позже окна на',
     pauseNote: 'Резерв времени рядом с отмеченной точкой. Место для паузы не подобрано; поиск и дополнительные переходы не рассчитаны.',
@@ -54,6 +56,7 @@ const copy = {
       'event-time': 'Время начала события неизвестно.', 'event-end': 'Время окончания события неизвестно.',
       'event-ended': 'Событие закончится до прибытия. Проверьте план.' } },
   en: { title: 'Daily itinerary', date: 'Plan date', add: 'Add to plan', empty: 'Add places and events from the suggestions.',
+    completed: 'Completed', history: 'Already visited', restore: 'Return to the remaining itinerary',
     required: 'Must visit', requiredHint: 'Auto planning will keep this place. Unpin it first to suggest a replacement.',
     pauseMinutes: 'Break duration, min', pauseStart: 'Break starts', pauseLate: 'Break ends beyond its window by',
     pauseNote: 'Time reserved near the marked point. No venue is selected; finding one and extra walking are not calculated.',
@@ -125,6 +128,9 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
   zone.textContent = city.timezone || 'UTC';
   const list = document.createElement('ol');
   list.className = 'itinerary-stops';
+  const history = document.createElement('details'); history.className = 'itinerary-history'; history.hidden = true;
+  const historyTitle = document.createElement('summary'); historyTitle.textContent = text.history;
+  const historyList = document.createElement('ul'); history.append(historyTitle, historyList);
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   const startLabel = document.createElement('label');
@@ -180,8 +186,8 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
   const settingsTitle = document.createElement('summary');
   settingsTitle.textContent = text.settings;
   settings.append(settingsTitle, originControls, originStatus, zone);
-  element.append(title, label, startLabel, endLabel, emptyState, settings, timingStatus, windowStatus, list, status);
-  let currentStops = [];
+  element.append(title, label, startLabel, endLabel, emptyState, settings, timingStatus, windowStatus, list, history, status);
+  let currentStops = [], hasHistory = false;
   let placeNames = new Map();
   const nameLinks = new Map();
   const nameFor = stop => placeName(stop.type === 'event' ? stop : { ...stop, names: { ...stop.names, ...placeNames.get(stop.url) } }, language);
@@ -202,8 +208,8 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     onPickOrigin: () => chooseOrigin.click(),
     onChange: rerender => { if (rerender) render(); else { updateArrivals(); changed(); } } });
   endLabel.after(returning.element);
-  const routeStops = stops => withTripEndpoints(stops, origin, returning.trip(), {
-    originTitle: text.origin, returnTitle: language === 'ru' ? 'Возвращение' : 'Return', deadline: returning.deadline() });
+  const routeStops = stops => withTripEndpoints(stops.filter(stop => !stop.completed), origin, returning.trip(), {
+    originTitle: text.origin, returnTitle: language === 'ru' ? 'Возвращение' : 'Return', deadline: returning.deadline(), returnWhenEmpty: hasHistory });
   const walking = walkingPanel(language, timeline, signal, legs => {
     routeLegs = legs;
     updateArrivals();
@@ -278,13 +284,17 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     endInput.setCustomValidity(['invalid-time', 'end-before-start'].includes(windowCheck.state) ? windowStatus.textContent : '');
     for (const panel of alternativePanels) panel.check();
   }
-  function saveTime(kind, input) {
+  function persistTime(kind, value) {
     const key = timeKey(kind);
     try {
       if (!storage) throw Error('Storage unavailable');
-      storage.setItem(key, input.value);
+      storage.setItem(key, value);
       unsavedTimes.delete(key);
-    } catch { unsavedTimes.set(key, input.value); }
+      return true;
+    } catch { unsavedTimes.set(key, value); return false; }
+  }
+  function saveTime(kind, input) {
+    persistTime(kind, input.value);
     updateArrivals();
     changed();
   }
@@ -304,7 +314,8 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     replacementController?.abort();
     replacementController = new AbortController();
     alternativePanels = [];
-    currentStops = result.stops;
+    currentStops = result.stops.filter(stop => !stop.completed);
+    hasHistory = result.stops.some(stop => stop.completed);
     emptyState.hidden = currentStops.length > 0;
     count.textContent = text.count(currentStops.length);
     origin = points.read(activeDay).point;
@@ -313,14 +324,32 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     endLabel.firstChild.textContent = returning.trip() ? returning.deadlineLabel : text.end;
     showOriginStatus();
     list.replaceChildren();
+    historyList.replaceChildren(); history.hidden = !result.stops.some(stop => stop.completed);
     nameLinks.clear();
-    for (const [index, stop] of result.stops.entries()) {
+    for (const stop of result.stops.filter(stop => stop.completed)) {
+      const item = document.createElement('li');
+      const link = document.createElement('a'); link.href = stop.url; link.textContent = nameFor(stop);
+      nameLinks.set(stop.id, { link, stop });
+      const restore = button(text.restore, () => {
+        render(store.complete(activeDay, stop.id, false)); nameLinks.get(stop.id)?.link.focus({ preventScroll: true });
+      });
+      restore.className = 'restore-completed'; iconLabel(restore, 'undo-2', text.restore);
+      item.append(link, restore); historyList.append(item);
+    }
+    for (const [index, stop] of currentStops.entries()) {
       const item = document.createElement('li');
       const link = document.createElement('a');
       link.href = stop.url;
       link.textContent = nameFor(stop);
       nameLinks.set(stop.id, { link, stop });
       item.append(link);
+      const complete = button(text.completed, () => {
+        render(store.complete(activeDay, stop.id, true));
+        (list.children[Math.min(index, list.children.length - 1)]?.querySelector('.complete-stop') ?? historyTitle).focus({ preventScroll: true });
+      });
+      complete.className = 'complete-stop'; complete.setAttribute('aria-label', text.completed + ' · ' + nameFor(stop));
+      iconLabel(complete, 'check', text.completed);
+      item.append(complete);
       if (stop.type === 'place') {
         const label = document.createElement('label'); label.className = 'required-stop-toggle';
         const input = document.createElement('input'); input.type = 'checkbox'; input.checked = stop.required === true;
@@ -383,7 +412,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
             }, timeline, storage, AbortSignal.any([signal, replacementController.signal]));
           alternativePanels.push(alternatives);
           item.append(alternatives.element);
-          if (result.stops[index + 1]?.type === 'place') {
+          if (currentStops[index + 1]?.type === 'place') {
             const order = orderPanel(stop.id, language, city.timezone, replacementContext, (context, id) => {
               if (context.day !== activeDay || readStart() !== startInput.value) throw Error('Plan changed');
               render(store.swapAdjacent(activeDay, id, context.savedStops), text.reordered);
@@ -400,7 +429,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       up.disabled = index === 0;
       const down = button(text.down, () => render(store.move(activeDay, stop.id, 1)));
       iconLabel(down, 'arrow-down', text.down);
-      down.disabled = index === result.stops.length - 1;
+      down.disabled = index === currentStops.length - 1;
       const remove = button(text.remove, () => render(store.remove(activeDay, stop.id)));
       iconLabel(remove, 'trash-2', text.remove);
       actions.append(up, down, remove);
@@ -449,6 +478,21 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       if (JSON.stringify(context()) !== JSON.stringify(expected) || readTime('start') !== startInput.value ||
           readTime('end') !== endInput.value) throw Error('Plan changed');
       render(store.replaceAll(activeDay, stops, expected.stops));
+    },
+    applyRemaining(plan, expected) {
+      if (JSON.stringify(context()) !== JSON.stringify(expected) || readTime('start') !== startInput.value ||
+          readTime('end') !== endInput.value) throw Error('Plan changed');
+      const resume = plan.resume;
+      if (!resume || !eventLocation(resume.point?.latitude, resume.point?.longitude) ||
+          !Number.isFinite(localInstant(activeDay, resume.time, city.timezone)) ||
+          JSON.stringify(resume.returnTrip) !== JSON.stringify(expected.returnTrip)) throw Error('Invalid remaining plan');
+      const result = store.replaceAll(activeDay, plan.stops, expected.stops, { allowEmpty: true, preserveScheduled: true });
+      // Freeze an origin-relative destination before moving the starting point.
+      const returnSaved = returning.preserveDestination(expected.returnTrip).saved;
+      const originSaved = points.set(activeDay, resume.point).saved;
+      startInput.value = resume.time;
+      const timeSaved = persistTime('start', resume.time);
+      render({ ...result, saved: result.saved && returnSaved && originSaved && timeSaved });
     },
     button(item, type) {
       const add = button(text.add, () => {

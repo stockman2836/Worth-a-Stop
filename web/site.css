@@ -534,6 +534,21 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 .required-stop-toggle { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; color: var(--secondary); font-size: .8rem; }
 .required-stop-toggle:has(input:checked) { color: var(--accent); }
 .required-stop-toggle input { accent-color: var(--accent); }
+.remaining-day { margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--line-strong); border-radius: 1rem; background: var(--surface); }
+.remaining-day > summary { cursor: pointer; font-size: .9rem; font-weight: 600; }
+.remaining-day p { font-size: .8rem; color: var(--secondary); line-height: 1.7; }
+.remaining-day button { font: inherit; font-size: .8rem; color: var(--secondary); background: var(--surface-soft); border: 1px solid var(--line-strong); border-radius: .5rem; padding: .6rem .7rem; cursor: pointer; }
+.remaining-day button:disabled { opacity: .6; cursor: default; }
+.remaining-day .replan-remaining { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.remaining-day-fields { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
+.remaining-day-fields .resume-point { flex-basis: 100%; margin: 0; }
+.remaining-preview { margin-top: 1rem; padding: .8rem; }
+.remaining-omitted { border-top: 1px solid var(--line); margin-block: 1rem; }
+.remaining-omitted h4 { font-size: .8rem; color: var(--warning); }
+.complete-stop { float: right; }
+.itinerary-history { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1rem; }
+.itinerary-history li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem 0; }
+.itinerary-history a { color: var(--muted); }
 .auto-plan-preview button { font: inherit; font-size: .75rem; color: var(--secondary); background: var(--surface-soft); border: 1px solid var(--line-strong); border-radius: .5rem; padding: .6rem .7rem; }
 .auto-plan-preview .apply-auto-plan { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .auto-plan-preview [aria-busy="true"]::before { content: ''; display: inline-block; width: .45rem; height: .45rem; border-radius: 50%; background: var(--accent); margin-right: .5rem; animation: plan-pulse 1s ease-in-out infinite alternate; }

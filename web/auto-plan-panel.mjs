@@ -8,6 +8,7 @@ import { interestIds, interestKey, normalizeInterests, readInterests, saveIntere
 import { pauseControls } from './pause-controls.mjs';
 import { pauseWindow } from './planned-pause.mjs';
 import { mealOptionsPanel } from './meal-options-panel.mjs';
+import { unvisitedCandidates, unfinishedPause } from './remaining-day.mjs';
 
 const copy = {
   ru: { pace: 'Темп прогулки', paces: { relaxed: 'Спокойный', balanced: 'Обычный', active: 'Насыщенный' },
@@ -140,7 +141,7 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
   showInterestNote();
   const requiredNote = document.createElement('p'); requiredNote.className = 'required-stops-note';
   function showRequiredNote() {
-    const count = itinerary.context().stops.filter(stop => stop.type === 'place' && stop.required).length;
+    const count = itinerary.context().stops.filter(stop => stop.type === 'place' && stop.required && !stop.completed).length;
     requiredNote.textContent = [text.requiredHint, count && text.requiredCount(count)].filter(Boolean).join(' ');
   }
   showRequiredNote();
@@ -207,7 +208,7 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
       return;
     }
     const interests = getInterests();
-    const pauseSettings = pause.value();
+    const pauseSettings = unfinishedPause(pause.value(), context.stops);
     try { pauseWindow(pauseSettings, context.day, city.timezone, start, end - (context.returnTrip?.bufferMinutes || 0) * 60000); }
     catch { message.textContent = text.pauseInvalid; pause.focus(); return; }
     expected = context; signature = fingerprint();
@@ -215,9 +216,9 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
     const combined = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(90000)]);
     run.disabled = true; cancel.hidden = false; message.textContent = text.gathering; message.setAttribute('aria-busy', 'true');
     try {
-      const candidates = await loadPlanCandidates(city, context.day, { signal: combined, storage });
+      const candidates = unvisitedCandidates(await loadPlanCandidates(city, context.day, { signal: combined, storage }), context.stops);
       const result = await generateDayPlan({ ...context, timeZone: city.timezone, pace: pace.value, interests, pause: pauseSettings,
-        ...candidates, required: context.stops.filter(stop => stop.type === 'place' && stop.required) }, {
+        ...candidates, required: context.stops.filter(stop => stop.type === 'place' && stop.required && !stop.completed) }, {
         signal: combined, onProgress: progress => { if (active === controller) message.textContent = text.checking(progress.stops); },
       });
       if (active !== controller || signal.aborted) return;
@@ -290,5 +291,5 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
       const title = itinerary.element.querySelector('h2'); title.tabIndex = -1; title.focus({ preventScroll: true });
     } catch { clear(); message.textContent = text.changed; }
   });
-  return { element, controls, getPace: () => pace.value, getInterests };
+  return { element, controls, getPace: () => pace.value, getInterests, getPause: () => pause.value() };
 }

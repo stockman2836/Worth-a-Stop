@@ -81,5 +81,9 @@ export function returnTripPanel(city, language, storage, signal, { getDay, getOr
     }, () => onChange(false), 'return');
   });
   refresh();
-  return { element, trip, deadline, refresh, update, deadlineLabel: text.deadlineLabel };
+  return { element, trip, deadline, refresh, update, deadlineLabel: text.deadlineLabel,
+    preserveDestination(value) {
+      if (!value) return { saved: true };
+      return store.set(getDay(), { enabled: true, mode: 'point', point: value.point, bufferMinutes: value.bufferMinutes });
+    } };
 }

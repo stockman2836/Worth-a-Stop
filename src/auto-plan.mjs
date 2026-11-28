@@ -9,7 +9,7 @@ import { validReturnTrip, returnStop } from './return-trip.mjs';
 import { pauseWindow, plannedPause } from './planned-pause.mjs';
 import { planRequiredVisits } from './required-plan.mjs';
 
-const paces = { relaxed: { factor: 1.3, stops: 4, walk: 25 }, balanced: { factor: 1, stops: 6, walk: 35 }, active: { factor: .8, stops: 8, walk: 45 } };
+export const paces = { relaxed: { factor: 1.3, stops: 4, walk: 25 }, balanced: { factor: 1, stops: 6, walk: 35 }, active: { factor: .8, stops: 8, walk: 45 } };
 const visits = { museum: 75, gallery: 50, cathedral: 40, castle: 60, park: 35, garden: 35, viewpoint: 20, marketplace: 30 };
 
 function distance(a, b) {
@@ -20,12 +20,12 @@ function distance(a, b) {
   return 12742 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
-export async function generateDayPlan({ day, startTime, endTime, timeZone, pace = 'balanced', interests = [], origin = null, returnTrip = null, pause = null, required = [], places = [], events = [] },
+export async function generateDayPlan({ day, startTime, endTime, timeZone, pace = 'balanced', interests = [], origin = null, returnTrip = null, pause = null, required = [], fixed = [], places = [], events = [] },
   { signal, fetchResponse = fetch, onProgress = () => {} } = {}) {
   const start = timeZone && localInstant(day, startTime, timeZone);
   const end = timeZone && localInstant(day, endTime, timeZone);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || !Object.hasOwn(paces, pace) ||
-      !Array.isArray(interests) || interests.some(id => !interestIds.includes(id)) || !Array.isArray(required) ||
+      !Array.isArray(interests) || interests.some(id => !interestIds.includes(id)) || !Array.isArray(required) || !Array.isArray(fixed) ||
       !validReturnTrip(returnTrip) || origin !== null && !eventLocation(origin?.latitude, origin?.longitude)) throw Error('Invalid planning options');
   const returnDeadline = returnTrip ? end - returnTrip.bufferMinutes * 60000 : end;
   if (returnDeadline <= start) throw Error('Invalid planning options');
@@ -46,6 +46,13 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
     candidates.push({ stop, category: source?.category || 'attraction', interests: matchingInterests(source?.category, interests), order: candidates.length });
     ids.add(stop.id);
   }
+  for (const item of fixed) {
+    if (!['event', 'pause'].includes(item.type) || item.completed) throw Error('Invalid fixed stop');
+    const stop = itineraryStop(item, item.type);
+    if (ids.has(stop.id)) continue;
+    candidates.push({ stop, mandatory: true, category: item.type, interests: [], order: candidates.length });
+    ids.add(stop.id);
+  }
   for (const [items, type] of [[shortlistPlaces(places, interests, origin), 'place'], [events, 'event']]) {
     for (const item of items) {
       try {
@@ -54,20 +61,20 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
         if (ids.has(stop.id)) continue;
         if (type === 'event' && ([3, 4, 5, 6].includes(item.status) || !Number.isFinite(stop.start) ||
             !Number.isFinite(stop.end) || stop.end <= stop.start || stop.start < start || stop.end > end)) { skippedEvents++; continue; }
-        if (type === 'place') stop.duration = Math.round(((visits[item.category] || 40) * profile.factor) / 5) * 5;
+        if (type === 'place') stop.duration = Number.isInteger(item.duration) && item.duration >= 1 && item.duration <= 1440 ? item.duration : Math.round(((visits[item.category] || 40) * profile.factor) / 5) * 5;
         candidates.push({ stop, category: item.category || type, interests: type === 'place' ? matchingInterests(item.category, interests) : [], order: candidates.length });
         ids.add(stop.id);
       } catch { if (type === 'event') skippedEvents++; }
     }
   }
-  const pool = [...candidates.filter(c => c.stop.type === 'place'), ...candidates.filter(c => c.stop.type === 'event')
+  const pool = [...candidates.filter(c => c.stop.type !== 'event' || c.mandatory), ...candidates.filter(c => c.stop.type === 'event' && !c.mandatory)
     .sort((a,b) => a.stop.start - b.stop.start).slice(0, 12)];
   const stops = [], entries = [], legs = [], categories = new Set(), routes = new Map();
   let checks = 0, failedRoutes = 0, limited = false, finalReturn, finalPause, visitCount = 0;
   async function legTo(from, to) {
     const key = JSON.stringify([from.location, to.location]);
     if (!routes.has(key)) {
-      if (checks >= (required.length ? 48 : 24)) { limited = true; return null; }
+      if (checks >= (required.length || fixed.length ? 48 : 24)) { limited = true; return null; }
       checks++;
       routes.set(key, walkingLegs([from, to], { signal, fetchResponse }).then(([leg]) => {
         if (leg.status !== 'ok' || !Number.isFinite(leg.duration) || leg.duration < 0 || !Number.isFinite(leg.distance) || leg.distance < 0) {
@@ -128,7 +135,7 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
     const after = await evaluateVariant(candidate, 'after');
     return after ?? evaluateVariant(candidate, 'before');
   }
-  if (required.length) {
+  if (required.length || fixed.length) {
     const result = await planRequiredVisits({ candidates: pool, start, end, timeZone, origin, destination,
       returnDeadline, returnTrip, pauseOptions, profile, interests }, { legTo, signal, onProgress });
     return { ...result, failedRoutes, skippedEvents, limited: limited || result.limited,

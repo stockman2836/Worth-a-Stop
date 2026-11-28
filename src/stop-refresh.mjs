@@ -1,0 +1,51 @@
+import { itineraryStop } from './itinerary.mjs';
+import { verification, validSourceUrl } from './stop-verification.mjs';
+
+export async function refreshSelectedStops(stops, timeZone, { signal, fetchResponse = fetch, now = Date.now } = {}) {
+  const selected = stops.flatMap((stop, index) => stop.completed || stop.type === 'pause' && !stop.mealVenue ? [] :
+    [{ key: String(index), type: stop.type === 'event' ? 'event' : 'osm', url: stop.mealVenue?.url ?? stop.url,
+      ...(stop.type === 'event' && { start: stop.start }) }]);
+  const checks = new Map();
+  const items = selected.filter(item => { if (validSourceUrl(item.url)) return true; checks.set(item.key, { ...item, state: 'unsupported', checkedAt: now() }); return false; });
+  for (let offset = 0; offset < items.length; offset += 20) {
+    signal?.throwIfAborted();
+    const batch = items.slice(offset, offset + 20);
+    try {
+      const response = await fetchResponse('/api/stop-refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timeZone, items: batch }), signal });
+      if (!response.ok) throw Error('Refresh unavailable');
+      const data = await response.json();
+      if (!Array.isArray(data.checks) || data.checks.length !== batch.length || new Set(data.checks.map(check => check.key)).size !== batch.length) throw Error('Invalid checks');
+      for (const item of batch) {
+        const check = data.checks.find(value => value.key === item.key && value.url === item.url);
+        if (!check || !['checked', 'unavailable', 'not-found', 'ambiguous', 'unsupported'].includes(check.state) ||
+            !Number.isFinite(check.checkedAt) || check.checkedAt < 0 || check.checkedAt > now() + 60000 ||
+            check.hours != null && (typeof check.hours !== 'string' || check.hours.length > 2000) ||
+            check.state === 'checked' && !['available', 'cancelled', 'postponed', 'sold-out', 'online', 'closed'].includes(check.availability) ||
+            check.state === 'checked' && item.type === 'osm' && !Object.hasOwn(check, 'hours') ||
+            check.state === 'checked' && item.type === 'event' && check.availability === 'available' && !Object.hasOwn(check, 'start') ||
+            Object.hasOwn(check, 'start') && (!Number.isFinite(check.start) || !Number.isFinite(check.end) || check.end <= check.start)) throw Error('Invalid check');
+      }
+      for (const check of data.checks) checks.set(check.key, check);
+    } catch { signal?.throwIfAborted(); for (const item of batch) checks.set(item.key, { ...item, state: 'unavailable', checkedAt: now() }); }
+  }
+  signal?.throwIfAborted();
+  const rows = [];
+  const updated = stops.map((stop, index) => {
+    const check = checks.get(String(index)); if (!check) return stop;
+    const confirmed = check.state === 'checked';
+    const info = verification({ state: check.state, attemptedAt: now(), confirmedAt: confirmed ? check.checkedAt : stop.verification?.confirmedAt ?? null,
+      availability: confirmed ? check.availability : stop.verification?.availability ?? 'unknown', source: check.url });
+    const changed = { ...stop, verification: info };
+    if (confirmed && stop.type === 'event' && Number.isFinite(check.start)) { changed.start = check.start; changed.end = check.end; }
+    if (confirmed && stop.type !== 'event' && Object.hasOwn(check, 'hours')) {
+      changed.hours = check.hours;
+      if (stop.mealVenue) changed.mealVenue = { ...stop.mealVenue, hours: check.hours };
+    }
+    const next = { ...itineraryStop(changed, stop.type), duration: stop.duration };
+    rows.push({ before: stop, after: next, state: check.state, changed: stop.hours !== next.hours || stop.start !== next.start ||
+      stop.end !== next.end || (stop.verification?.availability ?? 'unknown') !== info.availability });
+    return next;
+  });
+  return { stops: updated, rows, duplicate: new Set(updated.map(stop => stop.id)).size !== updated.length };
+}

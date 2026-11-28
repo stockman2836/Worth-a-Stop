@@ -3,6 +3,7 @@ import { calendarsPanel } from './calendar-panel.mjs';
 import { itineraryPanel } from './itinerary-panel.mjs';
 import { autoPlanPanel } from './auto-plan-panel.mjs';
 import { remainingDayPanel } from './remaining-day-panel.mjs';
+import { stopRefreshPanel } from './stop-refresh-panel.mjs';
 import { cityReset } from './city-reset.mjs';
 import { iconLabel } from './icons.mjs';
 
@@ -72,6 +73,7 @@ export function cityWorkspace(city, language, calendarCopy, storage, signal, sel
   trip.append(autoPlan.controls);
   const remaining = remainingDayPanel(city, language, itinerary, places, signal,
     () => ({ pace: autoPlan.getPace(), interests: autoPlan.getInterests(), pause: autoPlan.getPause() }), storage);
+  const refreshSources = stopRefreshPanel(city, language, itinerary, signal);
   for (const event of ['change', 'click']) autoPlan.controls.addEventListener(event, remaining.invalidate, { signal });
 
   const grid = document.createElement('div');
@@ -145,7 +147,7 @@ export function cityWorkspace(city, language, calendarCopy, storage, signal, sel
   selectTab(selection?.tab === 'events' ? 1 : 0);
   explore.append(map, discovery);
   const plan = document.createElement('div'); plan.className = 'plan-column';
-  plan.append(remaining.element, autoPlan.element, itinerary.element);
+  plan.append(refreshSources.element, remaining.element, autoPlan.element, itinerary.element);
   grid.append(explore, plan);
   const footnote = document.createElement('p');
   footnote.className = 'workspace-note';

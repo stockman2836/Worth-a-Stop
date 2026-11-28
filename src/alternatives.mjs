@@ -3,6 +3,7 @@ import { itineraryStop } from './itinerary.mjs';
 import { walkingLegs } from './walking-legs.mjs';
 import { arrivalTimes } from './arrival-times.mjs';
 import { visitOpeningState } from './opening-hours.mjs';
+import { sourceBlocked } from './stop-verification.mjs';
 
 export function planSignature(stops, start, legs) {
   return JSON.stringify([start, stops, legs.map(leg => [leg.from.id, leg.to.id, leg.status, leg.duration])]);
@@ -27,6 +28,7 @@ export async function findAlternatives(stops, id, legs, start, timeZone, { signa
     signal?.throwIfAborted();
     const replacement = { ...itineraryStop(place, 'place'), duration: original.duration };
     const trial = stops.map((stop, i) => i === index ? replacement : stop);
+    if (trial.some(sourceBlocked)) continue;
     const first = Math.max(0, index - 1);
     const changed = await walkingLegs(trial.slice(first, index + 2), { signal, fetchResponse });
     if (changed.some(leg => leg.status !== 'ok')) { incomplete = true; continue; }

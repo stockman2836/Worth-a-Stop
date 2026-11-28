@@ -6,11 +6,13 @@ import { pauseWindow, plannedPause } from './planned-pause.mjs';
 import { validReturnTrip, returnStop } from './return-trip.mjs';
 import { withStartingPoint } from './starting-point.mjs';
 import { walkingLegs } from './walking-legs.mjs';
+import { sourceBlocked } from './stop-verification.mjs';
 
 export function unvisitedCandidates(candidates, stops) {
   const completed = stops.filter(stop => stop.completed);
-  const places = new Set(completed.filter(stop => stop.type === 'place').map(stop => stop.url));
-  const events = new Set(completed.filter(stop => stop.type === 'event').map(stop => stop.id));
+  const excluded = [...completed, ...stops.filter(sourceBlocked)];
+  const places = new Set(excluded.filter(stop => stop.type === 'place').map(stop => stop.url));
+  const events = new Set(excluded.filter(stop => stop.type === 'event').map(stop => stop.id));
   return { ...candidates, places: candidates.places.filter(place => !places.has(place.url)),
     events: candidates.events.filter(event => {
       try { return !events.has(itineraryStop(event, 'event').id); } catch { return false; }
@@ -37,6 +39,8 @@ export async function replanRemainingDay(context, { time, point }, { timeZone, p
   const returnTrip = context.returnTrip ?? null, deadline = end - (returnTrip?.bufferMinutes ?? 0) * 60000;
   if (deadline <= start) return fail('return');
   const remaining = context.stops.filter(stop => !stop.completed);
+  const blocked = remaining.find(stop => sourceBlocked(stop) && (stop.required || stop.type !== 'place'));
+  if (blocked) return fail('source-status', blocked);
   const missed = remaining.find(stop => stop.type === 'event' && (!Number.isFinite(stop.start) || !Number.isFinite(stop.end) || stop.end <= stop.start || stop.start < start));
   if (missed) return fail('event-missed', missed);
   const fixed = remaining.filter(stop => ['event', 'pause'].includes(stop.type));
@@ -46,7 +50,7 @@ export async function replanRemainingDay(context, { time, point }, { timeZone, p
   let breakWindow;
   try { breakWindow = pauseWindow(settings, context.day, timeZone, start, deadline); }
   catch { return fail('pause'); }
-  const places = remaining.filter(stop => stop.type === 'place').map(stop => ({ ...stop,
+  const places = remaining.filter(stop => stop.type === 'place' && !sourceBlocked(stop)).map(stop => ({ ...stop,
     latitude: stop.location?.latitude, longitude: stop.location?.longitude, category: 'attraction' }));
   if (!fixed.length && !places.length && breakWindow) { fixed.push(plannedPause(breakWindow, point)); settings = null; }
   let result = await generateDayPlan({ day: context.day, startTime: time, endTime: context.endTime, timeZone,

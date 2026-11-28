@@ -3,10 +3,11 @@ import { eventLocation } from './event-location.mjs';
 import { itineraryMemory as memory } from './city-plan-state.mjs';
 import { validTerritory } from './territory.mjs';
 import { plannedPause } from './planned-pause.mjs';
+import { verification } from './stop-verification.mjs';
 
 export function itineraryStop(item, type) {
   if (type === 'pause') return { ...plannedPause({ kind: item.pauseKind, start: item.start, end: item.end, duration: item.duration }, item.location, item.mealVenue),
-    ...(item.completed === true && { completed: true }) };
+    ...(item.completed === true && { completed: true }), ...(verification(item.verification) && { verification: verification(item.verification) }) };
   const title = item.title || item.name;
   const url = new URL(item.url);
   if (!['place', 'event'].includes(type) || typeof title !== 'string' || !title.trim() || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
@@ -20,6 +21,7 @@ export function itineraryStop(item, type) {
     hours: type === 'place' && typeof item.hours === 'string' ? item.hours : null, ...(location && { location }),
     ...(type === 'place' && item.required === true && { required: true }),
     ...(item.completed === true && { completed: true }),
+    ...(verification(item.verification) && { verification: verification(item.verification) }),
     ...(type === 'place' && validTerritory(item.territory) && { territory: item.territory }) };
 }
 
@@ -61,6 +63,25 @@ export function itineraryStore(cityId, storage) {
   }
   return {
     read,
+    refresh(day, proposed, expected) {
+      if (!Array.isArray(proposed) || proposed.length !== expected.length) throw Error('Invalid refresh');
+      return change(day, current => {
+        if (JSON.stringify(current) !== JSON.stringify(expected)) throw Error('Plan changed');
+        const stops = current.map((stop, index) => {
+          const next = proposed[index];
+          if (stop.completed) { if (JSON.stringify(next) !== JSON.stringify(stop)) throw Error('History changed'); return stop; }
+          if (next?.url !== stop.url || next.type !== stop.type) throw Error('Source identity changed');
+          if (next.verification && !verification(next.verification) || stop.verification && !next.verification ||
+              next.hours !== null && (typeof next.hours !== 'string' || next.hours.length > 2000) ||
+              stop.type === 'event' && Number.isFinite(stop.start) && !Number.isFinite(next.start)) throw Error('Invalid refreshed data');
+          const valid = itineraryStop({ ...stop, hours: next.hours, start: next.start, end: next.end,
+            verification: next.verification, ...(stop.mealVenue && { mealVenue: { ...stop.mealVenue, hours: next.hours } }) }, stop.type);
+          return { ...valid, duration: stop.duration };
+        });
+        if (new Set(stops.map(stop => stop.id)).size !== stops.length) throw Error('Duplicate refreshed stops');
+        return stops;
+      });
+    },
     replaceAll(day, proposed, expected, { allowEmpty = false, preserveScheduled = false } = {}) {
       if (!Array.isArray(proposed) || !proposed.length && !allowEmpty || proposed.some(stop => stop.completed)) throw Error('Invalid proposed plan');
       const stops = proposed.map(stop => {

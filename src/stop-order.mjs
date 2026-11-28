@@ -1,10 +1,11 @@
 import { arrivalTimes } from './arrival-times.mjs';
 import { visitOpeningState } from './opening-hours.mjs';
 import { walkingLegs } from './walking-legs.mjs';
+import { sourceBlocked } from './stop-verification.mjs';
 
 const conflicts = new Set(['closed-arrival', 'closes-during', 'break']);
 
-function assess(stops, legs, start, timeZone) {
+export function assess(stops, legs, start, timeZone) {
   const times = arrivalTimes(stops, legs, start);
   const visits = stops.map((stop, i) => ({ stop, ...times[i],
     hours: stop.type === 'place' || stop.mealVenue ? visitOpeningState(stop.hours, stop.mealVenue ? times[i].visitStart : times[i].arrival, times[i].departure, timeZone).state : null }));
@@ -13,7 +14,7 @@ function assess(stops, legs, start, timeZone) {
   return {
     visits, finish: times.at(-1)?.departure,
     walkingMinutes: complete ? legs.reduce((sum, leg) => sum + Math.ceil(leg.duration / 60), 0) : null,
-    conflicts: visits.filter(visit => conflicts.has(visit.hours) || visit.late > 0).length,
+    conflicts: visits.filter(visit => conflicts.has(visit.hours) || visit.late > 0 || sourceBlocked(visit.stop)).length,
     unknown: visits.filter(visit => visit.reason || visit.hours === 'unknown' || visit.hours === 'unknown-time').length,
   };
 }
@@ -35,6 +36,7 @@ export async function compareStopOrder(stops, id, legs, start, timeZone, { signa
   const after = assess(trial, trialLegs, start, timeZone);
   const previous = new Map(before.visits.map(visit => [visit.stop.id, visit]));
   const applicable = after.visits.every(visit => {
+    if (sourceBlocked(visit.stop)) return false;
     const original = previous.get(visit.stop.id);
     const moved = pair.some(stop => stop.id === visit.stop.id);
     if (!moved && original.arrival === visit.arrival && original.departure === visit.departure) return true;

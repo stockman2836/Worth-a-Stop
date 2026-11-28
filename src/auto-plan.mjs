@@ -8,6 +8,7 @@ import { interestIds, normalizeInterests, matchingInterests, shortlistPlaces } f
 import { validReturnTrip, returnStop } from './return-trip.mjs';
 import { pauseWindow, plannedPause } from './planned-pause.mjs';
 import { planRequiredVisits } from './required-plan.mjs';
+import { sourceBlocked } from './stop-verification.mjs';
 
 export const paces = { relaxed: { factor: 1.3, stops: 4, walk: 25 }, balanced: { factor: 1, stops: 6, walk: 35 }, active: { factor: .8, stops: 8, walk: 45 } };
 const visits = { museum: 75, gallery: 50, cathedral: 40, castle: 60, park: 35, garden: 35, viewpoint: 20, marketplace: 30 };
@@ -37,6 +38,8 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
   const pauseOptions = pauseWindow(pause, day, timeZone, start, returnDeadline);
   signal?.throwIfAborted();
   const profile = paces[pace];
+  const blocked = [...required, ...fixed].find(sourceBlocked);
+  if (blocked) return { stops: [], entries: [], requiredConflict: { code: 'source-status', stop: blocked } };
   interests = normalizeInterests(interests);
   const candidates = [], ids = new Set();
   let skippedEvents = 0;

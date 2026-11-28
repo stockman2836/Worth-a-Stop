@@ -550,6 +550,15 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 .remaining-alternatives-list { list-style: none; padding: 0; display: grid; gap: .8rem; }
 .remaining-alternatives-list li { border-top: 1px solid var(--line); padding-top: .8rem; }
 .remaining-alternatives-list p[data-hours="unknown"] { color: var(--warning); }
+.stop-refresh { margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--line-strong); border-radius: 1rem; background: var(--surface); }
+.stop-refresh summary { cursor: pointer; font-size: .9rem; font-weight: 600; }
+.stop-refresh p, .stop-source-status { font-size: .8rem; line-height: 1.7; color: var(--secondary); }
+.stop-refresh button { font: inherit; font-size: .8rem; padding: .6rem .7rem; border: 1px solid var(--line-strong); border-radius: .5rem; color: var(--secondary); background: var(--surface-soft); cursor: pointer; }
+.stop-refresh .apply-stop-refresh { background: var(--accent); color: var(--accent-ink); }
+.stop-refresh button:disabled { opacity: .6; cursor: default; }
+.stop-refresh-results { list-style: none; padding: 0; }
+.stop-refresh-results li { border-top: 1px solid var(--line); padding-block: .7rem; }
+.stop-refresh-results [data-state="unavailable"] p, .stop-refresh .refresh-impact:not([data-state="fits"]), .itinerary .stop-source-status:not([data-availability="available"]) { color: var(--warning); }
 .undo-remaining-alternative { margin: .4rem; }
 .complete-stop { float: right; }
 .itinerary-history { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1rem; }

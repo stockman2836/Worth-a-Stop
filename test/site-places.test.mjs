@@ -48,6 +48,10 @@ test('place API separates city identities and local searches, validates scope an
   const meals = await (await fetch(address + '/api/meal-venues?lat=50&lon=14')).json();
   assert.equal(meals.venues[0].name, 'Cafe');
   assert.equal((await fetch(address + '/api/meal-venues?lat=95&lon=14')).status, 400);
+  const refresh = body => fetch(address + '/api/stop-refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const checked = await (await refresh({ timeZone: 'Europe/Prague', items: [{ key: '0', type: 'osm', url: 'https://www.openstreetmap.org/node/1' }] })).json();
+  assert.equal(checked.checks[0].state, 'checked'); assert.equal(checked.checks[0].hours, null);
+  assert.equal((await refresh({ timeZone: 'bad', items: [] })).status, 400);
   const translate = body => fetch(address + '/api/name-translations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const item = { source: 'en', text: 'Landmark' };
   assert.deepEqual((await (await translate({ target: 'ru', items: [item] })).json()).translations, [{ ...item, translation: 'Translated name' }]);

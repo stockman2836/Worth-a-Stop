@@ -14,9 +14,14 @@ import { icon, iconLabel } from './icons.mjs';
 import { returnTripPanel } from './return-trip-panel.mjs';
 import { withTripEndpoints } from './return-trip.mjs';
 import { eventLocation } from './event-location.mjs';
+import { assess } from './stop-order.mjs';
+import { sourceBlocked } from './stop-verification.mjs';
 
 const copy = {
   ru: { title: 'План дня', date: 'Дата плана', add: 'Добавить в план', empty: 'Добавьте места и события из подборки.',
+    sourceAttempt: 'Проверка источника', sourceConfirmed: 'Данные подтверждены', sourceUnavailable: 'Новая проверка не подтверждена; сохранены прежние данные.',
+    sourceBlocked: 'Источник сообщил о недоступной остановке. Проверь отмеченный статус.',
+    availability: { available: 'По данным источника доступно', cancelled: 'Событие отменено', postponed: 'Событие отложено', 'sold-out': 'Билеты распроданы', online: 'Событие проходит онлайн', closed: 'Доступ закрыт', unknown: 'Доступность не подтверждена' },
     completed: 'Выполнено', history: 'Уже пройдено', restore: 'Вернуть в оставшийся план',
     required: 'Обязательно посетить', requiredHint: 'Автоплан сохранит это место. Чтобы предложить замену, сначала сними закрепление.',
     pauseMinutes: 'Длительность паузы, мин', pauseStart: 'Начало паузы', pauseLate: 'Окончание позже окна на',
@@ -56,6 +61,9 @@ const copy = {
       'event-time': 'Время начала события неизвестно.', 'event-end': 'Время окончания события неизвестно.',
       'event-ended': 'Событие закончится до прибытия. Проверьте план.' } },
   en: { title: 'Daily itinerary', date: 'Plan date', add: 'Add to plan', empty: 'Add places and events from the suggestions.',
+    sourceAttempt: 'Source checked', sourceConfirmed: 'Data confirmed', sourceUnavailable: 'The new check is unconfirmed; previous data retained.',
+    sourceBlocked: 'A source reports an unavailable stop. Review its marked status.',
+    availability: { available: 'Available according to the source', cancelled: 'Event cancelled', postponed: 'Event postponed', 'sold-out': 'Sold out', online: 'Online event', closed: 'Access closed', unknown: 'Availability unconfirmed' },
     completed: 'Completed', history: 'Already visited', restore: 'Return to the remaining itinerary',
     required: 'Must visit', requiredHint: 'Auto planning will keep this place. Unpin it first to suggest a replacement.',
     pauseMinutes: 'Break duration, min', pauseStart: 'Break starts', pauseLate: 'Break ends beyond its window by',
@@ -272,6 +280,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     timingStatus.textContent = [!currentStops.length ? '' : !startInput.value ? text.chooseStart : start === undefined ? text.invalidStart :
       times.some(time => time.reason) ? text.partial : finish != null ? text.finish + ' · ' + when.format(finish) : '',
       conflicts > 0 && text.conflicts(conflicts),
+      currentStops.some(sourceBlocked) && text.sourceBlocked,
       unsavedTimes.has(timeKey('start')) && text.startUnsaved].filter(Boolean).join(' ');
     const windowCheck = checkTripWindow(activeDay, startInput.value, endInput.value, city.timezone || 'UTC',
       Number.isFinite(finish) ? finish + (returnTrip?.bufferMinutes ?? 0) * 60000 : finish);
@@ -343,6 +352,14 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       link.textContent = nameFor(stop);
       nameLinks.set(stop.id, { link, stop });
       item.append(link);
+      if (stop.verification) {
+        const info = stop.verification, sourceStatus = document.createElement('p'); sourceStatus.className = 'stop-source-status';
+        sourceStatus.dataset.availability = info.availability;
+        sourceStatus.textContent = [text.sourceAttempt + ': ' + when.format(info.attemptedAt), text.availability[info.availability],
+          info.confirmedAt !== null && text.sourceConfirmed + ': ' + when.format(info.confirmedAt),
+          info.state !== 'checked' && text.sourceUnavailable].filter(Boolean).join(' · ');
+        item.append(sourceStatus);
+      }
       const complete = button(text.completed, () => {
         render(store.complete(activeDay, stop.id, true));
         (list.children[Math.min(index, list.children.length - 1)]?.querySelector('.complete-stop') ?? historyTitle).focus({ preventScroll: true });
@@ -474,6 +491,16 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       walking.setNameResolver(nameFor);
     },
     onChange(listener) { listeners.add(listener); },
+    previewRefresh(stops) {
+      const route = routeStops(stops), old = routeStops(store.read(activeDay).stops);
+      const legs = routeLegs.map((leg, i) => leg.from.id === old[i]?.id && leg.to.id === old[i + 1]?.id && route[i] && route[i + 1]
+        ? { ...leg, from: route[i], to: route[i + 1] } : leg);
+      return assess(route, legs, localInstant(activeDay, startInput.value, city.timezone), city.timezone);
+    },
+    applyRefresh(stops, expected) {
+      if (JSON.stringify(context()) !== JSON.stringify(expected)) throw Error('Plan changed');
+      render(store.refresh(activeDay, stops, expected.stops));
+    },
     applyPlan(stops, expected) {
       if (JSON.stringify(context()) !== JSON.stringify(expected) || readTime('start') !== startInput.value ||
           readTime('end') !== endInput.value) throw Error('Plan changed');

@@ -2,7 +2,7 @@ import { generateDayPlan, paces } from './auto-plan.mjs';
 import { itineraryStop } from './itinerary.mjs';
 import { eventLocation } from './event-location.mjs';
 import { localInstant } from './opening-hours.mjs';
-import { pauseWindow, plannedPause } from './planned-pause.mjs';
+import { pauseWindows, plannedPause, matchesPause } from './planned-pause.mjs';
 import { validReturnTrip, returnStop } from './return-trip.mjs';
 import { withStartingPoint } from './starting-point.mjs';
 import { walkingLegs } from './walking-legs.mjs';
@@ -19,8 +19,9 @@ export function unvisitedCandidates(candidates, stops) {
     }) };
 }
 
-export function unfinishedPause(settings, stops) {
-  return settings && stops.some(stop => stop.completed && stop.type === 'pause' && stop.pauseKind === settings.kind) ? null : settings;
+export function unfinishedPause(settings, stops, day, zone) {
+  if (Array.isArray(settings)) return settings.filter(row => !stops.some(stop => stop.completed && matchesPause(row, stop, day, zone)));
+  return settings && stops.some(stop => stop.completed && matchesPause(settings, stop, day, zone)) ? null : settings;
 }
 
 // Reuse the day planner with the saved choices, not a new city-wide discovery.
@@ -46,13 +47,15 @@ export async function replanRemainingDay(context, { time, point }, { timeZone, p
   const fixed = remaining.filter(stop => ['event', 'pause'].includes(stop.type));
   const latePause = fixed.find(stop => stop.type === 'pause' && Math.max(start, stop.start) + stop.duration * 60000 > stop.end);
   if (latePause) return fail('pause', latePause);
-  let settings = fixed.some(stop => stop.type === 'pause') ? null : unfinishedPause(pause, context.stops);
-  let breakWindow;
-  try { breakWindow = pauseWindow(settings, context.day, timeZone, start, deadline); }
+  const pending = unfinishedPause(pause, context.stops, context.day, timeZone);
+  const rows = (Array.isArray(pending) ? pending : pending ? [pending] : []).filter(row => !fixed.some(stop => matchesPause(row, stop, context.day, timeZone)));
+  let settings = rows.length ? Array.isArray(pause) ? rows : rows[0] : null;
+  let windows;
+  try { windows = pauseWindows(settings, context.day, timeZone, start, deadline); }
   catch { return fail('pause'); }
   const places = remaining.filter(stop => stop.type === 'place' && !sourceBlocked(stop)).map(stop => ({ ...stop,
     latitude: stop.location?.latitude, longitude: stop.location?.longitude, category: 'attraction' }));
-  if (!fixed.length && !places.length && breakWindow) { fixed.push(plannedPause(breakWindow, point)); settings = null; }
+  if (!fixed.length && !places.length && windows.length) { fixed.push(...windows.map(window => plannedPause(window, point))); settings = null; }
   let result = await generateDayPlan({ day: context.day, startTime: time, endTime: context.endTime, timeZone,
     pace, interests, origin: point, returnTrip, pause: settings, required: remaining.filter(stop => stop.required),
     fixed, places, events: [] }, { signal, fetchResponse, onProgress });

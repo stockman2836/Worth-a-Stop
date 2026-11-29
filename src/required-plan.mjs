@@ -1,7 +1,7 @@
 import { arrivalTimes } from './arrival-times.mjs';
 import { visitOpeningState } from './opening-hours.mjs';
 import { withStartingPoint } from './starting-point.mjs';
-import { plannedPause } from './planned-pause.mjs';
+import { plannedPause, pauseVenue } from './planned-pause.mjs';
 
 // First confirm every required visit, then insert optional visits into the gaps.
 // Both stages use the same full schedule check; neither can discard an anchor.
@@ -9,6 +9,7 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
   returnTrip, pauseOptions, profile, interests }, { legTo, signal, onProgress }) {
   const required = candidates.filter(candidate => candidate.stop.required || candidate.mandatory);
   const optional = candidates.filter(candidate => !required.includes(candidate));
+  const windows = Array.isArray(pauseOptions) ? pauseOptions : pauseOptions ? [pauseOptions] : [];
   let attempts = 0, limited = false, conflict;
   const hoursCache = new Map();
   function hoursFor(stop, timing) {
@@ -19,6 +20,8 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
   }
   const fail = (code, stop) => ({ conflict: { code, ...(stop && { stop }) } });
   async function check(stops) {
+    signal?.throwIfAborted();
+    if (++attempts > 120) { limited = true; return fail('search-limit'); }
     const route = [...withStartingPoint(stops, origin, 'Start'), ...(destination ? [destination] : [])];
     const legs = [];
     for (let i = 1; i < route.length; i++) {
@@ -40,7 +43,7 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
       if (timing.reason || timing.late || timing.departure > end) return fail(stop.type === 'pause' ? 'pause' : 'time', stop);
       const candidate = candidates.find(candidate => candidate.stop.id === stop.id);
       if (stop.type === 'event' && timing.waiting > 60 && !candidate?.mandatory) return fail('time', stop);
-      const venueHours = stop.mealVenue ? hoursFor(stop, timing) : null;
+      const venueHours = pauseVenue(stop) ? hoursFor(stop, timing) : null;
       const hours = stop.type === 'place' ? hoursFor(stop, timing) : stop.type === 'pause' ? 'pause' : 'event';
       if (!['fits', 'unknown', 'pause', 'event'].includes(hours)) return fail(hours, stop);
       if (venueHours && !['fits', 'unknown'].includes(venueHours)) return fail(venueHours, stop);
@@ -60,19 +63,25 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
   }
   async function schedule(sequence) {
     signal?.throwIfAborted();
-    if (++attempts > 120) { limited = true; return fail('search-limit'); }
     const stops = sequence.map(candidate => candidate.stop);
-    if (!pauseOptions) return check(stops);
-    let failure;
-    // Later break placements avoid waiting away a whole morning at the start.
-    for (let at = stops.length; at >= 0; at--) {
-      const point = stops[at - 1]?.location ?? origin ?? stops[0].location;
-      const pause = plannedPause(pauseOptions, point);
-      const result = await check([...stops.slice(0, at), pause, ...stops.slice(at)]);
-      if (!result.conflict) return result;
-      failure = result;
+    async function placePauses(current, index) {
+      if (limited) return fail('search-limit');
+      if (index === windows.length) return check(current);
+      let failure = fail('pause');
+      const window = windows[index];
+      for (let at = current.length; at >= 0 && !limited; at--) {
+        const before = current[at - 1], after = current[at];
+        if (before?.type === 'pause' && before.start > window.end || after?.type === 'pause' && after.end < window.start) continue;
+        const point = before?.location ?? origin ?? current[0]?.location ?? candidates.find(candidate => candidate.stop.location)?.stop.location;
+        if (!point) return fail('location');
+        const pause = plannedPause(window, point);
+        const result = await placePauses([...current.slice(0, at), pause, ...current.slice(at)], index + 1);
+        if (!result.conflict) return result;
+        failure = result;
+      }
+      return failure;
     }
-    return failure;
+    return placePauses(stops, 0);
   }
   const missing = required.find(candidate => !candidate.stop.location);
   if (missing) return { requiredConflict: { code: 'location', stop: missing.stop }, stops: [], entries: [], limited };
@@ -87,7 +96,8 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
       if (complete) return complete;
     }
   }
-  const initial = await seed([], required);
+  const initial = required.length ? await seed([], required) : { sequence: [], result: await schedule([]) };
+  if (initial?.result.conflict) return { requiredConflict: initial.result.conflict, stops: [], entries: [], limited };
   if (!initial) return { requiredConflict: limited ? { code: 'search-limit' } : conflict, stops: [], entries: [], limited };
   let { sequence, result } = initial;
   onProgress({ stops: sequence.length });

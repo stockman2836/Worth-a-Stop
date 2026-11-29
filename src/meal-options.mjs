@@ -1,20 +1,22 @@
-import { validMealVenue } from './meal-venue.mjs';
-import { plannedPause } from './planned-pause.mjs';
+import { validMealVenue, validRestVenue } from './meal-venue.mjs';
+import { plannedPause, pauseVenue } from './planned-pause.mjs';
 import { withTripEndpoints } from './return-trip.mjs';
 import { walkingLegs } from './walking-legs.mjs';
 import { arrivalTimes } from './arrival-times.mjs';
 import { visitOpeningState } from './opening-hours.mjs';
 
 const allowed = new Set(['fits', 'unknown']);
-export async function findMealOptions(plan, { origin = null, returnTrip = null, timeZone },
+export async function findMealOptions(plan, { origin = null, returnTrip = null, timeZone, pauseId },
   { signal, fetchResponse = fetch } = {}) {
-  const index = plan.stops.findIndex(stop => stop.type === 'pause' && stop.pauseKind === 'meal');
+  const index = plan.stops.findIndex(stop => stop.type === 'pause' && (pauseId ? stop.id === pauseId : stop.pauseKind === 'meal'));
   if (index < 0) return { options: [], state: 'not-needed' };
   const pause = plan.stops[index], baseline = plan.entries[index];
+  if (pause.venuePinned) return { options: [], state: 'pinned' };
+  const rest = pause.pauseKind === 'rest', validVenue = rest ? validRestVenue : validMealVenue;
   const params = new URLSearchParams({ lat: pause.location.latitude, lon: pause.location.longitude });
   let data;
   try {
-    const response = await fetchResponse('/api/meal-venues?' + params, {
+    const response = await fetchResponse((rest ? '/api/rest-venues?' : '/api/meal-venues?') + params, {
       signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(12000)]),
     });
     if (!response.ok) throw Error('Meal source unavailable');
@@ -24,17 +26,20 @@ export async function findMealOptions(plan, { origin = null, returnTrip = null, 
     signal?.throwIfAborted();
     return { options: [], state: 'unavailable', retryAt: error.retryAt ?? Date.now() + 60000 };
   }
-  const valid = data.venues.filter(validMealVenue);
-  if (data.venues.length && !valid.length) return { options: [], state: 'unavailable', retryAt: Date.now() + 60000 };
+  const allValid = data.venues.filter(validVenue);
+  if (data.venues.length && !allValid.length) return { options: [], state: 'unavailable', retryAt: Date.now() + 60000 };
+  const valid = pause.pauseKind === 'coffee' ? allValid.filter(venue => venue.category === 'cafe') : allValid;
   const candidates = valid.map(venue => ({ venue,
     open: visitOpeningState(venue.hours, baseline.visitStart, baseline.departure, timeZone).state === 'fits',
     proximity: (venue.latitude - pause.location.latitude) ** 2 + ((venue.longitude - pause.location.longitude) * Math.cos(pause.location.latitude * Math.PI / 180)) ** 2 }))
-    .sort((a, b) => Number(b.open) - Number(a.open) || a.proximity - b.proximity).slice(0, 4);
+    .sort((a, b) => Number(b.open) - Number(a.open) ||
+      (rest ? Number(['park', 'garden', 'picnic_site'].includes(b.venue.category)) - Number(['park', 'garden', 'picnic_site'].includes(a.venue.category)) :
+        pause.pauseKind === 'coffee' ? Number(b.venue.category === 'cafe') - Number(a.venue.category === 'cafe') : 0) || a.proximity - b.proximity).slice(0, 4);
   const options = [];
-  let incomplete = valid.length !== data.venues.length;
+  let incomplete = allValid.length !== data.venues.length;
   for (const { venue } of candidates) {
     signal?.throwIfAborted();
-    const replacement = plannedPause({ kind: 'meal', start: pause.start, end: pause.end, duration: pause.duration },
+    const replacement = plannedPause({ kind: pause.pauseKind, start: pause.start, end: pause.end, duration: pause.duration, key: pause.pauseKey },
       { latitude: venue.latitude, longitude: venue.longitude }, venue);
     const stops = plan.stops.map((stop, i) => i === index ? replacement : stop);
     const route = withTripEndpoints(stops, origin, returnTrip, { deadline: plan.returnTrip?.deadline });
@@ -53,16 +58,16 @@ export async function findMealOptions(plan, { origin = null, returnTrip = null, 
     let rejected = false;
     const entries = stops.map((stop, i) => {
       const timing = visits[i];
-      const check = stop.type === 'place' || stop.type === 'pause' && stop.mealVenue
+      const check = stop.type === 'place' || stop.type === 'pause' && pauseVenue(stop)
         ? visitOpeningState(stop.hours, stop.type === 'pause' ? timing.visitStart : timing.arrival, timing.departure, timeZone).state : null;
       if (check && !allowed.has(check)) rejected = true;
       return { ...plan.entries[i], stop, ...timing,
-        hours: stop.type === 'pause' ? 'pause' : check ?? 'event', ...(stop.mealVenue && { venueHours: check }),
+        hours: stop.type === 'pause' ? 'pause' : check ?? 'event', ...(pauseVenue(stop) && { venueHours: check }),
         walkingMinutes: i + (origin ? 1 : 0) > 0 ? Math.ceil(legs[i + (origin ? 1 : 0) - 1].duration / 60) : 0 };
     });
     if (rejected) continue;
     const walkingMinutes = legs.reduce((sum, leg) => sum + Math.ceil(leg.duration / 60), 0);
-    const suggestion = { ...plan, stops, entries, legs, finish, walkingMinutes, pause: replacement,
+    const suggestion = { ...plan, stops, entries, legs, finish, walkingMinutes, pause: stops.find(stop => stop.type === 'pause'),
       unverifiedHours: entries.filter(entry => entry.hours === 'unknown' || entry.venueHours === 'unknown').length,
       ...(plan.returnTrip && { returnTrip: { ...plan.returnTrip, arrival: finish, leg: legs.at(-1) } }) };
     options.push({ venue, plan: suggestion, hours: entries[index].venueHours,
@@ -71,6 +76,6 @@ export async function findMealOptions(plan, { origin = null, returnTrip = null, 
   options.sort((a, b) => Number(b.hours === 'fits') - Number(a.hours === 'fits') || a.extraWalkingMinutes - b.extraWalkingMinutes);
   const least = options.length ? Math.min(...options.map(option => option.extraWalkingMinutes)) : null;
   return { options: options.slice(0, 3).map(option => ({ ...option, onWay: option.extraWalkingMinutes <= 5,
-    leastDetour: option.extraWalkingMinutes === least })), state: options.length ? 'ready' : data.venues.length ? 'no-fit' : 'empty', incomplete,
+    leastDetour: option.extraWalkingMinutes === least })), state: options.length ? 'ready' : valid.length ? 'no-fit' : 'empty', incomplete,
     ...(incomplete && { retryAt: Date.now() + 60000 }), checkedAt: data.checkedAt };
 }

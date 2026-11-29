@@ -65,7 +65,7 @@ test('meal venue choices update only the reviewed proposal, persist after applyi
       change(setting('.pause-duration'),'35');releaseMeals();await new Promise(resolve=>setTimeout(resolve,50));delay=false;
       check(!ready()&&auto.element.querySelector('.meal-options').hidden,'Late optional results must not restore an invalidated proposal');
       const count=mealCalls;change(setting('.pause-kind'),'rest');setting('.generate-day').click();await wait(ready);
-      check(mealCalls===count&&auto.element.querySelector('.meal-options').hidden,'Rest breaks must not search meal venues');
+      check(mealCalls===count&&auto.element.querySelector('.meal-options').textContent.includes('Где отдохнуть'),'Rest breaks must offer their own discovery without querying meal venues');
       controller.abort();window.fetch=nativeFetch;return {ok:true};
     })()`);
     assert.equal(result.ok, true); assert.deepEqual(errors, []);

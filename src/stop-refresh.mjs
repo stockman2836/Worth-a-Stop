@@ -1,9 +1,10 @@
 import { itineraryStop } from './itinerary.mjs';
 import { verification, validSourceUrl } from './stop-verification.mjs';
+import { pauseVenue } from './planned-pause.mjs';
 
 export async function refreshSelectedStops(stops, timeZone, { signal, fetchResponse = fetch, now = Date.now } = {}) {
-  const selected = stops.flatMap((stop, index) => stop.completed || stop.type === 'pause' && !stop.mealVenue ? [] :
-    [{ key: String(index), type: stop.type === 'event' ? 'event' : 'osm', url: stop.mealVenue?.url ?? stop.url,
+  const selected = stops.flatMap((stop, index) => stop.completed || stop.type === 'pause' && !pauseVenue(stop) ? [] :
+    [{ key: String(index), type: stop.type === 'event' ? 'event' : 'osm', url: pauseVenue(stop)?.url ?? stop.url,
       ...(stop.type === 'event' && { start: stop.start }) }]);
   const checks = new Map();
   const items = selected.filter(item => { if (validSourceUrl(item.url)) return true; checks.set(item.key, { ...item, state: 'unsupported', checkedAt: now() }); return false; });
@@ -40,7 +41,7 @@ export async function refreshSelectedStops(stops, timeZone, { signal, fetchRespo
     if (confirmed && stop.type === 'event' && Number.isFinite(check.start)) { changed.start = check.start; changed.end = check.end; }
     if (confirmed && stop.type !== 'event' && Object.hasOwn(check, 'hours')) {
       changed.hours = check.hours;
-      if (stop.mealVenue) changed.mealVenue = { ...stop.mealVenue, hours: check.hours };
+      if (pauseVenue(stop)) changed[stop.pauseKind === 'rest' ? 'restVenue' : 'mealVenue'] = { ...pauseVenue(stop), hours: check.hours };
     }
     const next = { ...itineraryStop(changed, stop.type), duration: stop.duration };
     rows.push({ before: stop, after: next, state: check.state, changed: stop.hours !== next.hours || stop.start !== next.start ||

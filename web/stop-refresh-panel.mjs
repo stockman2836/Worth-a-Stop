@@ -1,3 +1,4 @@
+import { pauseVenue } from './planned-pause.mjs';
 import { refreshSelectedStops } from './stop-refresh.mjs';
 import { sourceBlocked } from './stop-verification.mjs';
 import { placeName } from './place-name.mjs';
@@ -45,7 +46,7 @@ export function stopRefreshPanel(city, language, itinerary, signal) {
   const fingerprint = () => JSON.stringify(itinerary.context());
   function clear() { active?.abort(); active = expected = result = signature = undefined; clearTimeout(timer); list.replaceChildren(); impact.textContent = ''; apply.hidden = true; run.disabled = false; cancel.hidden = true; status.removeAttribute('aria-busy'); }
   function refresh() {
-    element.hidden = !itinerary.context().stops.some(stop => !stop.completed && (stop.type !== 'pause' || stop.mealVenue));
+    element.hidden = !itinerary.context().stops.some(stop => !stop.completed && (stop.type !== 'pause' || pauseVenue(stop)));
     if (signature && signature !== fingerprint()) { clear(); status.textContent = text.changed; }
   }
   run.addEventListener('click', async () => {

@@ -6,7 +6,7 @@ import { validReturnTrip, withTripEndpoints } from './return-trip.mjs';
 import { iconLabel } from './icons.mjs';
 import { interestIds, interestKey, normalizeInterests, readInterests, saveInterests } from './travel-interests.mjs';
 import { pauseControls } from './pause-controls.mjs';
-import { pauseWindow } from './planned-pause.mjs';
+import { pauseWindows, matchesPause, pauseVenue } from './planned-pause.mjs';
 import { mealOptionsPanel } from './meal-options-panel.mjs';
 import { unvisitedCandidates, unfinishedPause } from './remaining-day.mjs';
 
@@ -14,8 +14,9 @@ const copy = {
   ru: { pace: 'Темп прогулки', paces: { relaxed: 'Спокойный', balanced: 'Обычный', active: 'Насыщенный' },
     requiredHint: 'Добавь места в план дня и отметь «Обязательно посетить». Автоплан сохранит их и подберёт остальные остановки.',
     requiredCount: n => `Обязательных мест: ${n}. Порядок подберёт автоплан; заданная длительность посещений сохранится.`,
+    pinnedPauses: 'Закреплённые паузы сохранят место и окно времени из плана дня. Для нового подбора сначала сними закрепление.',
     requiredBadge: 'Обязательно посетить',
-    requiredConflict: 'Не удалось подтвердить маршрут через все обязательные места. Текущий план сохранён.',
+    requiredConflict: 'Не удалось подтвердить маршрут со всеми обязательными остановками. Текущий план сохранён.',
     requiredReasons: { 'source-status': 'Источник сообщил об отмене, переносе или недоступности остановки. Проверь данные и измени обязательство.', location: 'Нет координат для расчёта перехода.', route: 'Не удалось подтвердить пеший переход. Попробуй позже или измени точку старта.',
       'walk-limit': 'Переход превышает лимит выбранного темпа. Измени темп или точку старта.',
       'closed-arrival': 'В проверенном варианте место закрыто к прибытию. Попробуй другое время начала прогулки.',
@@ -29,7 +30,7 @@ const copy = {
     pauseEmpty: 'Не удалось собрать прогулку с паузой в указанное время и соблюдением срока возвращения. Измени окно, длительность или время поездки.',
     pauseNote: 'Пауза — резерв времени рядом с отмеченной точкой. Заведение, его часы работы, поиск и дополнительные переходы не проверены.',
     pauseDuration: n => `Пауза: ${n} мин`,
-    mealNote: 'Заведение выбрано по данным OpenStreetMap. Переходы, окно обеда и возвращение проверены; часы показаны по опубликованным данным.',
+    mealNote: 'Места пауз выбраны по данным OpenStreetMap. Переходы, окна пауз и возвращение проверены; часы показаны по опубликованным данным.',
     returnPoint: 'Выбери точку возвращения: точку старта или другую точку на карте.',
     returnBuffer: 'Укажи запас от 0 до 120 минут и оставь время на прогулку до отправления.',
     returnTitle: 'Возвращение', returnEmpty: 'Не удалось подобрать прогулку с подтверждённым возвращением вовремя. Измени время или точку возвращения.',
@@ -59,8 +60,9 @@ const copy = {
   en: { pace: 'Walking pace', paces: { relaxed: 'Relaxed', balanced: 'Balanced', active: 'Active' },
     requiredHint: 'Add places to the daily itinerary and mark them Must visit. Auto planning keeps them and suggests other stops.',
     requiredCount: n => `Must-visit places: ${n}. Auto planning chooses their order and preserves your visit durations.`,
+    pinnedPauses: 'Pinned breaks keep the venue and time window from the itinerary. Unpin them before a new venue search.',
     requiredBadge: 'Must visit',
-    requiredConflict: 'Could not confirm a route through every must-visit place. Your current itinerary is preserved.',
+    requiredConflict: 'Could not confirm a route through every required stop. Your current itinerary is preserved.',
     requiredReasons: { 'source-status': 'The source reports a cancellation, postponement or unavailable stop. Review the data and change the commitment.', location: 'Coordinates are missing for a walking route.', route: 'The walking route could not be verified. Try later or change the starting point.',
       'walk-limit': 'A walk exceeds the selected pace limit. Change the pace or starting point.',
       'closed-arrival': 'The place is closed on arrival in the checked option. Try a different walking start time.',
@@ -74,7 +76,7 @@ const copy = {
     pauseEmpty: 'No walk fits the requested break and return deadline. Change the break window, duration or trip times.',
     pauseNote: 'The break reserves time at the marked point. A venue, its opening hours, the search and any extra walking are not verified.',
     pauseDuration: n => `Break: ${n} min`,
-    mealNote: 'The venue comes from OpenStreetMap. Walking, the meal window and return are checked; opening hours use published data.',
+    mealNote: 'Break venues come from OpenStreetMap. Walking, break windows and return are checked; opening hours use published data.',
     returnPoint: 'Choose a return point: your starting point or another point on the map.',
     returnBuffer: 'Choose a buffer from 0 to 120 minutes and leave time for the walk before departure.',
     returnTitle: 'Return', returnEmpty: 'No walk with a verified return before the deadline could be built. Change the time or return point.',
@@ -142,7 +144,7 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
   const requiredNote = document.createElement('p'); requiredNote.className = 'required-stops-note';
   function showRequiredNote() {
     const count = itinerary.context().stops.filter(stop => stop.type === 'place' && stop.required && !stop.completed).length;
-    requiredNote.textContent = [text.requiredHint, count && text.requiredCount(count)].filter(Boolean).join(' ');
+    requiredNote.textContent = [text.requiredHint, count && text.requiredCount(count), itinerary.context().stops.some(stop => !stop.completed && stop.venuePinned) && text.pinnedPauses].filter(Boolean).join(' ');
   }
   showRequiredNote();
   const pause = pauseControls(city, language, storage, signal, () => itinerary.context().day, invalidate);
@@ -208,8 +210,11 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
       return;
     }
     const interests = getInterests();
-    const pauseSettings = unfinishedPause(pause.value(), context.stops);
-    try { pauseWindow(pauseSettings, context.day, city.timezone, start, end - (context.returnTrip?.bufferMinutes || 0) * 60000); }
+    const pinnedPauses = context.stops.filter(stop => stop.type === 'pause' && stop.venuePinned && !stop.completed);
+    const pending = unfinishedPause(pause.value(), context.stops, context.day, city.timezone);
+    const rows = (Array.isArray(pending) ? pending : pending ? [pending] : []).filter(row => !pinnedPauses.some(stop => matchesPause(row, stop, context.day, city.timezone)));
+    const pauseSettings = rows.length ? Array.isArray(pending) ? rows : rows[0] : null;
+    try { pauseWindows(pauseSettings, context.day, city.timezone, start, end - (context.returnTrip?.bufferMinutes || 0) * 60000); }
     catch { message.textContent = text.pauseInvalid; pause.focus(); return; }
     expected = context; signature = fingerprint();
     const controller = new AbortController(); active = controller;
@@ -218,7 +223,7 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
     try {
       const candidates = unvisitedCandidates(await loadPlanCandidates(city, context.day, { signal: combined, storage }), context.stops);
       const result = await generateDayPlan({ ...context, timeZone: city.timezone, pace: pace.value, interests, pause: pauseSettings,
-        ...candidates, required: context.stops.filter(stop => stop.type === 'place' && stop.required && !stop.completed) }, {
+        ...candidates, required: context.stops.filter(stop => stop.type === 'place' && stop.required && !stop.completed), fixed: pinnedPauses }, {
         signal: combined, onProgress: progress => { if (active === controller) message.textContent = text.checking(progress.stops); },
       });
       if (active !== controller || signal.aborted) return;
@@ -239,7 +244,8 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
         }
         message.textContent = text.summary(result.stops.length, result.walkingMinutes, clock.format(result.finish));
         note.textContent = [text.unchanged, text.estimates, !context.origin && text.firstStop,
-          result.pause && (result.pause.mealVenue ? text.mealNote : text.pauseNote),
+          result.stops.some(stop => stop.type === 'pause' && pauseVenue(stop)) && text.mealNote,
+          result.stops.some(stop => stop.type === 'pause' && !pauseVenue(stop)) && text.pauseNote,
           result.returnTrip && text.returnNote(clock.format(result.returnTrip.arrival), clock.format(result.returnTrip.deadline), result.returnTrip.bufferMinutes),
           (candidates.incomplete || result.failedRoutes || result.limited) && text.partial,
           candidates.stalePlaces && text.stale, result.unverifiedHours > 0 && text.unknown, result.skippedEvents > 0 && text.skipped,
@@ -252,7 +258,7 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
           reason.dataset.hours = entry.hours;
           reason.textContent = [entry.hours === 'pause' ? text.pauseDuration(entry.stop.duration) : entry.hours === 'event' ? text.event : entry.hours === 'fits' ? text.verified : text.unknown,
             entry.stop.required && text.requiredBadge,
-            entry.stop.mealVenue && (entry.venueHours === 'fits' ? text.verified : text.unknown),
+            pauseVenue(entry.stop) && (entry.venueHours === 'fits' ? text.verified : text.unknown),
             entry.stop.type === 'place' && text.duration(entry.stop.duration), entry.walkingMinutes > 0 && text.walk(entry.walkingMinutes),
             entry.waiting > 0 && text.arrive(clock.format(entry.arrival)), entry.waiting > 0 && text.wait(entry.waiting),
             entry.variety && entry.stop.type === 'place' && text.variety,

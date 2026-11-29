@@ -1,3 +1,4 @@
+import { pauseVenue } from './planned-pause.mjs';
 import { loadPlaces } from './saved-places.mjs';
 import { itineraryStop } from './itinerary.mjs';
 import { estimatedVisitMinutes } from './auto-plan.mjs';
@@ -81,12 +82,12 @@ export async function findRemainingAlternatives(plan, { timeZone, interests = []
     const entries = [];
     for (const [i, item] of stops.entries()) {
       const timing = timings[i];
-      const hours = item.type === 'place' || item.mealVenue
-        ? visitOpeningState(item.hours, item.mealVenue ? timing.visitStart : timing.arrival, timing.departure, timeZone).state : null;
+      const hours = item.type === 'place' || pauseVenue(item)
+        ? visitOpeningState(item.hours, pauseVenue(item) ? timing.visitStart : timing.arrival, timing.departure, timeZone).state : null;
       if (hours && !['fits', 'unknown'].includes(hours)) return null;
       const previous = plan.entries.find(entry => entry.stop.id === item.id);
       entries.push({ ...previous, stop: item, ...timing, hours: item.type === 'pause' ? 'pause' : hours ?? 'event',
-        ...(item.mealVenue && { venueHours: hours }), walkingMinutes: Math.ceil(legs[i].duration / 60),
+        ...(pauseVenue(item) && { venueHours: hours }), walkingMinutes: Math.ceil(legs[i].duration / 60),
         interests: previous?.interests ?? matches, variety: previous?.variety ?? false });
     }
     const walkingMinutes = legs.reduce((sum, leg) => sum + Math.ceil(leg.duration / 60), 0);

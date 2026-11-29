@@ -1,3 +1,4 @@
+import { pauseVenue } from './planned-pause.mjs';
 import { loadPlaces } from './saved-places.mjs';
 import { itineraryStop } from './itinerary.mjs';
 import { walkingLegs } from './walking-legs.mjs';
@@ -43,7 +44,7 @@ export async function findAlternatives(stops, id, legs, start, timeZone, { signa
     const destination = trial.findIndex(stop => stop.type === 'return');
     if (destination >= 0 && (times[destination].arrival === null || times[destination].late > 0)) continue;
     if (trial.some((stop, i) => stop.type === 'pause' && (times[i].arrival === null || times[i].reason || times[i].late > 0))) continue;
-    if (trial.some((stop, i) => stop.mealVenue &&
+    if (trial.some((stop, i) => pauseVenue(stop) &&
         visitOpeningState(stop.hours, times[i].visitStart, times[i].departure, timeZone).state !== 'fits')) continue;
     if (trial.some((stop, i) => stop.required &&
         !['fits', 'unknown'].includes(visitOpeningState(stop.hours, times[i].arrival, times[i].departure, timeZone).state))) continue;

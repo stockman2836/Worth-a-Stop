@@ -450,6 +450,10 @@ main { width: min(74rem, calc(100% - 4rem)); }
 .pause-description { font-size: .8rem; color: var(--muted); line-height: 1.6; }
 .meal-options { margin-block: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface-soft); }
 .meal-options h3 { font-size: .95rem; margin-top: 0; }
+.pause-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .8rem; }
+.pause-row { margin: 0; border: 1px solid var(--line); border-radius: .6rem; padding: .7rem; min-width: 0; }
+.pause-row legend { font-size: .8rem; padding-inline: .3rem; }
+.pause-venue-select { max-width: 100%; font: inherit; background: var(--surface-soft); color: var(--ink); border: 1px solid var(--line-strong); border-radius: .5rem; padding: .5rem; }
 .meal-options-list { list-style: none; padding: 0; display: grid; gap: .75rem; }
 .meal-options-list li { border-top: 1px solid var(--line); padding-top: .75rem; }
 .meal-options-list p { margin-block: .4rem; font-size: .8rem; }

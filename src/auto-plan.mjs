@@ -6,7 +6,7 @@ import { withStartingPoint } from './starting-point.mjs';
 import { eventLocation } from './event-location.mjs';
 import { interestIds, normalizeInterests, matchingInterests, shortlistPlaces } from './travel-interests.mjs';
 import { validReturnTrip, returnStop } from './return-trip.mjs';
-import { pauseWindow, plannedPause } from './planned-pause.mjs';
+import { pauseWindows, plannedPause } from './planned-pause.mjs';
 import { planRequiredVisits } from './required-plan.mjs';
 import { sourceBlocked } from './stop-verification.mjs';
 
@@ -35,7 +35,10 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
   const returnDeadline = returnTrip ? end - returnTrip.bufferMinutes * 60000 : end;
   if (returnDeadline <= start) throw Error('Invalid planning options');
   const destination = returnTrip && returnStop(returnTrip.point, 'Return', returnDeadline);
-  const pauseOptions = pauseWindow(pause, day, timeZone, start, returnDeadline);
+  const windows = pauseWindows(pause, day, timeZone, start, returnDeadline).filter(window => !fixed.some(stop => stop.type === 'pause' &&
+    (window.key && stop.pauseKey ? window.key === stop.pauseKey : window.kind === stop.pauseKind && window.start === stop.start && window.end === stop.end)));
+  const pauseOptions = windows[0] ?? null;
+  const multiplePauses = windows.length > 1;
   signal?.throwIfAborted();
   const profile = paces[pace];
   const blocked = [...required, ...fixed].find(sourceBlocked);
@@ -81,7 +84,7 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
   async function legTo(from, to) {
     const key = JSON.stringify([from.location, to.location]);
     if (!routes.has(key)) {
-      if (checks >= (required.length || fixed.length ? 48 : 24)) { limited = true; return null; }
+      if (checks >= (required.length || fixed.length || multiplePauses ? 48 : 24)) { limited = true; return null; }
       checks++;
       routes.set(key, walkingLegs([from, to], { signal, fetchResponse }).then(([leg]) => {
         if (leg.status !== 'ok' || !Number.isFinite(leg.duration) || leg.duration < 0 || !Number.isFinite(leg.distance) || leg.distance < 0) {
@@ -142,9 +145,9 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
     const after = await evaluateVariant(candidate, 'after');
     return after ?? evaluateVariant(candidate, 'before');
   }
-  if (required.length || fixed.length) {
+  if (required.length || fixed.length || multiplePauses) {
     const result = await planRequiredVisits({ candidates: pool, start, end, timeZone, origin, destination,
-      returnDeadline, returnTrip, pauseOptions, profile, interests }, { legTo, signal, onProgress });
+      returnDeadline, returnTrip, pauseOptions: multiplePauses ? windows : pauseOptions, profile, interests }, { legTo, signal, onProgress });
     return { ...result, failedRoutes, skippedEvents, limited: limited || result.limited,
       ...(result.requiredConflict && limited && { requiredConflict: { code: 'search-limit' } }) };
   }

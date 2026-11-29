@@ -8,7 +8,7 @@ import { createPlaceCache } from '../src/place-cache.mjs';
 import { fileURLToPath } from 'node:url';
 import { createWalkingRouter } from '../src/walking-router.mjs';
 import { createNameTranslator } from '../src/name-translator.mjs';
-import { createMealSearch } from '../src/meal-search.mjs';
+import { createMealSearch, createPauseVenueSearch } from '../src/meal-search.mjs';
 import { createStopRefresh, validRefreshRequest } from '../src/stop-refresh-source.mjs';
 
 const assets = new Map([
@@ -104,6 +104,8 @@ const walkingRoute = createWalkingRouter();
 const refreshStops = createStopRefresh();
 const searchMeals = createMealSearch({ cache: process.env.PLACE_CACHE_DIR === 'off' ? undefined :
   createPlaceCache(fileURLToPath(new URL('../.cache/meal-venues', import.meta.url)), { limit: 200 }) });
+const searchRest = createPauseVenueSearch({ kind: 'rest', cache: process.env.PLACE_CACHE_DIR === 'off' ? undefined :
+  createPlaceCache(fileURLToPath(new URL('../.cache/rest-venues', import.meta.url)), { limit: 200 }) });
 const translateNames = createNameTranslator({ cache: process.env.PLACE_CACHE_DIR === 'off' ? undefined :
   createPlaceCache(fileURLToPath(new URL('../.cache/translations', import.meta.url)), { limit: 3000 }) });
 const server = createServer(async (request, response) => {
@@ -125,7 +127,7 @@ const server = createServer(async (request, response) => {
     }
     return;
   }
-  if (request.method === 'GET' && request.url.startsWith('/api/meal-venues?')) {
+  if (request.method === 'GET' && /^\/api\/(meal|rest)-venues\?/.test(request.url)) {
     const params = new URL(request.url, 'http://localhost').searchParams;
     const point = { latitude: Number(params.get('lat')), longitude: Number(params.get('lon')) };
     if (!params.get('lat')?.trim() || !params.get('lon')?.trim() || !Number.isFinite(point.latitude) || Math.abs(point.latitude) > 90 ||
@@ -133,7 +135,7 @@ const server = createServer(async (request, response) => {
     const controller = new AbortController();
     response.once('close', () => { if (!response.writableEnded) controller.abort(); });
     try {
-      const result = await searchMeals(point, { signal: controller.signal });
+      const result = await (request.url.startsWith('/api/rest-') ? searchRest : searchMeals)(point, { signal: controller.signal });
       if (!response.destroyed) response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=900' }).end(JSON.stringify(result));
     } catch (error) {
       if (!response.destroyed) response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({

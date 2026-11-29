@@ -1,3 +1,4 @@
+import { pauseVenue } from './planned-pause.mjs';
 import { itineraryStop, itineraryStore } from './itinerary.mjs';
 import { placeName } from './place-name.mjs';
 import { nextDate, todayIn } from './day-agenda.mjs';
@@ -27,8 +28,9 @@ const copy = {
     pauseMinutes: 'Длительность паузы, мин', pauseStart: 'Начало паузы', pauseLate: 'Окончание позже окна на',
     pauseNote: 'Резерв времени рядом с отмеченной точкой. Место для паузы не подобрано; поиск и дополнительные переходы не рассчитаны.',
     pauseWindow: 'Окно паузы',
-    mealNote: 'Обед в выбранном заведении. Данные и часы работы — из OpenStreetMap; проверьте их перед поездкой.',
-    mealUnknown: 'Часы заведения требуют проверки по источнику.',
+    mealNote: 'Пауза в выбранном заведении. Данные и часы работы — из OpenStreetMap; проверьте их перед поездкой.',
+    restNote: 'Пауза в выбранном месте отдыха. Данные и часы работы — из OpenStreetMap.', pinVenue: 'Закрепить место и окно паузы',
+    mealUnknown: 'Часы выбранного места требуют проверки по источнику.',
     saved: 'План сохранён на этом устройстве.', temporary: 'Не удалось сохранить план. Изменения доступны в текущей вкладке.',
     added: 'Остановка добавлена в план.', duplicate: 'Эта остановка уже в плане.', up: 'Выше', down: 'Ниже', remove: 'Убрать',
     minutes: 'Время посещения, мин', unknown: 'Время события не указано', invalid: 'Укажите от 1 до 1440 минут.',
@@ -69,8 +71,9 @@ const copy = {
     pauseMinutes: 'Break duration, min', pauseStart: 'Break starts', pauseLate: 'Break ends beyond its window by',
     pauseNote: 'Time reserved near the marked point. No venue is selected; finding one and extra walking are not calculated.',
     pauseWindow: 'Break window',
-    mealNote: 'Meal at the selected venue. Data and opening hours come from OpenStreetMap; check them before travelling.',
-    mealUnknown: 'Check the venue opening hours with the source.',
+    mealNote: 'Break at the selected venue. Data and opening hours come from OpenStreetMap; check them before travelling.',
+    restNote: 'Break at the selected rest spot. Data and opening hours come from OpenStreetMap.', pinVenue: 'Pin venue and break window',
+    mealUnknown: 'Check the selected spot opening hours with the source.',
     saved: 'Plan saved on this device.', temporary: 'Could not save the plan. Changes are available in this tab.',
     added: 'Stop added to the plan.', duplicate: 'This stop is already in the plan.', up: 'Move up', down: 'Move down', remove: 'Remove',
     minutes: 'Visit duration, min', unknown: 'Event time unspecified', invalid: 'Enter 1 to 1440 minutes.',
@@ -258,8 +261,8 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
         time.waiting > 0 && text.waiting + ' · ' + minutes.format(time.waiting),
         time.late > 0 && (currentStops[index].type === 'pause' ? text.pauseLate : text.late) + ' · ' + minutes.format(time.late),
         time.reason && !(currentStops[index].type === 'pause' && time.late > 0) && text.reasons[time.reason]].filter(Boolean).join(' · ');
-      if (currentStops[index].type === 'place' || currentStops[index].mealVenue) {
-        const check = visitOpeningState(currentStops[index].hours, currentStops[index].mealVenue ? time.visitStart : time.arrival, time.departure, city.timezone);
+      if (currentStops[index].type === 'place' || pauseVenue(currentStops[index])) {
+        const check = visitOpeningState(currentStops[index].hours, pauseVenue(currentStops[index]) ? time.visitStart : time.arrival, time.departure, city.timezone);
         const warning = item.querySelector('.visit-hours');
         warning.dataset.state = check.state;
         if (check.state === 'fits') warning.textContent = text.fits;
@@ -271,7 +274,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
           warning.textContent = text.closes + ' · ' + when.format(check.closedAt) + ' · ' + text.remaining +
             ' · ' + minutes.format(check.availableMinutes);
           conflicts++;
-        } else warning.textContent = check.state === 'unknown-time' ? text.visitUnknown : currentStops[index].mealVenue ? text.mealUnknown : text.hoursUnknown;
+        } else warning.textContent = check.state === 'unknown-time' ? text.visitUnknown : pauseVenue(currentStops[index]) ? text.mealUnknown : text.hoursUnknown;
       }
     }
     const returnTrip = returning.trip();
@@ -367,6 +370,13 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       complete.className = 'complete-stop'; complete.setAttribute('aria-label', text.completed + ' · ' + nameFor(stop));
       iconLabel(complete, 'check', text.completed);
       item.append(complete);
+      if (stop.type === 'pause' && pauseVenue(stop)) {
+        const label = document.createElement('label'); label.className = 'required-stop-toggle';
+        const input = document.createElement('input'); input.type = 'checkbox'; input.className = 'pin-pause-venue'; input.checked = stop.venuePinned === true;
+        label.append(input, icon('flag'), document.createTextNode(text.pinVenue));
+        input.addEventListener('change', () => { render(store.pinVenue(activeDay, stop.id, input.checked)); list.children[index]?.querySelector('.pin-pause-venue')?.focus({ preventScroll: true }); });
+        item.append(label);
+      }
       if (stop.type === 'place') {
         const label = document.createElement('label'); label.className = 'required-stop-toggle';
         const input = document.createElement('input'); input.type = 'checkbox'; input.checked = stop.required === true;
@@ -395,10 +405,10 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       } else {
         if (stop.type === 'pause') {
           const detail = document.createElement('p'); detail.className = 'pause-description';
-          detail.textContent = `${text.pauseWindow}: ${when.format(stop.start)} – ${when.format(stop.end)}. ${stop.mealVenue ? text.mealNote : text.pauseNote}`;
+          detail.textContent = `${text.pauseWindow}: ${when.format(stop.start)} – ${when.format(stop.end)}. ${pauseVenue(stop) ? stop.pauseKind === 'rest' ? text.restNote : text.mealNote : text.pauseNote}`;
           item.append(detail);
         }
-        if (stop.type === 'place' || stop.mealVenue) {
+        if (stop.type === 'place' || pauseVenue(stop)) {
           const hours = document.createElement('p');
           hours.className = 'saved-hours';
           hours.textContent = stop.hours ? text.hours + ' · ' + stop.hours : '';

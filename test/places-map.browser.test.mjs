@@ -35,17 +35,20 @@ test('map lifecycle preserves wheel zoom, localized vector styles, theme, attrib
         for (let i = 0; i < 200; i++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
         throw Error('Vector map did not settle: ' + box.dataset.basemap + ' ' + box.nextElementSibling?.textContent);
       };
+      document.documentElement.dataset.theme = 'dark';
       const fallback = placesMap(box, city, [place], { ...labels, language: 'ru', mapFallback: 'Standard map uses local names' }, () => {});
       await wait(() => box.dataset.basemap === 'fallback');
       const honestFallback = box.dataset.mapLanguage === 'local' && box.nextElementSibling.textContent.includes('local names');
+      const fallbackFilter = getComputedStyle(box.querySelector('.leaflet-tile-pane')).filter;
       fallback.destroy();
       const nativeFetch = window.fetch;
+      let styleRequests = 0;
       window.fetch = async (input, options) => {
         if (!String(input).startsWith('https://tiles.openfreemap.org/styles/')) return nativeFetch(input, options);
-        const dark = String(input).endsWith('/dark');
+        styleRequests++;
         return Response.json({ version: 8, glyphs: location.origin + '/glyphs/{fontstack}/{range}.pbf',
           sources: { local: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } }, layers: [
-            { id: 'background', type: 'background', paint: { 'background-color': dark ? '#102019' : '#f7f9f3' } },
+            { id: 'background', type: 'background', paint: { 'background-color': '#f7f9f3' } },
             { id: 'names', type: 'symbol', source: 'local', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'] } },
           ] });
       };
@@ -67,7 +70,10 @@ test('map lifecycle preserves wheel zoom, localized vector styles, theme, attrib
       const ruExpression = JSON.stringify(vector.getLayoutProperty('names', 'text-field'));
       document.documentElement.dataset.theme = 'dark';
       await wait(() => box.dataset.mapTheme === 'dark');
-      const sameMap = currentMap === leaflet && vector.getPaintProperty('background', 'background-color') === '#102019';
+      const sameMap = currentMap === leaflet && vector.getPaintProperty('background', 'background-color') === '#303e49';
+      document.documentElement.dataset.theme = 'light';
+      await wait(() => box.dataset.mapTheme === 'light');
+      if(vector.getPaintProperty('background', 'background-color') !== '#f7f9f3') throw Error('Light cartography must be restored');
       const view = localized.view(); localized.destroy();
       delete box.dataset.basemap; delete box.dataset.mapLanguage;
       const english = placesMap(box, city, [place], { ...labels, language: 'en' }, () => {}, view);
@@ -81,12 +87,14 @@ test('map lifecycle preserves wheel zoom, localized vector styles, theme, attrib
       const preservedView = nextView.zoom === view.zoom && currentMap.project([view.latitude, view.longitude], view.zoom)
         .distanceTo(currentMap.project([nextView.latitude, nextView.longitude], nextView.zoom)) < 1;
       english.destroy(); window.fetch = nativeFetch;
-      box.remove(); return { zoomChanged, sameMap, honestFallback, attributionPresent, preservedView, view, nextView, ruExpression, enExpression };
+      box.remove(); return { zoomChanged, sameMap, honestFallback, fallbackFilter, styleRequests, attributionPresent, preservedView, view, nextView, ruExpression, enExpression };
     })()` });
     assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails));
     assert.equal(result.result.value.zoomChanged, true, 'Wheel zoom must remain functional during a place update');
     assert.equal(result.result.value.sameMap, true, 'Theme changes must update the vector style without replacing Leaflet');
     assert.equal(result.result.value.honestFallback, true, 'Fallback maps must identify local-language labels');
+    assert(!result.result.value.fallbackFilter.includes('invert'), 'Raster fallback must retain readable original colours');
+    assert.equal(result.result.value.styleRequests, 1, 'Themes and languages should reuse the provider style');
     assert.equal(result.result.value.attributionPresent, true, 'Vector maps must retain provider attribution');
     assert.equal(result.result.value.preservedView, true, 'Language changes must preserve the view: ' + JSON.stringify({ before: result.result.value.view, after: result.result.value.nextView }));
     assert(result.result.value.ruExpression.includes('name:ru'));

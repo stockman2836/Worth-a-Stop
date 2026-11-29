@@ -487,7 +487,8 @@ main { width: min(74rem, calc(100% - 4rem)); }
 .city-workspace .places-map a.leaflet-popup-close-button { color: var(--muted); }
 .leaflet-control-attribution { background: color-mix(in srgb, var(--surface) 90%, transparent) !important; color: var(--secondary); }
 .leaflet-tile-pane { transition: filter .35s; }
-[data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(170deg) brightness(.84) saturate(.55); }
+[data-theme="dark"] .leaflet-tile-pane { filter: saturate(.65) brightness(.9); }
+[data-theme="dark"] .places-map { --surface: #263641; --surface-soft: #303e49; --line: #455965; --line-strong: #657985; --marker-shadow: #101e2a66; }
 [data-theme="dark"] .leaflet-control-zoom { border-color: var(--line-strong); }
 footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 @keyframes wander { from { offset-distance: 0%; } to { offset-distance: 100%; } }

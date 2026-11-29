@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createExpression } from '@maplibre/maplibre-gl-style-spec';
-import { localizedMapStyle } from '../src/map-style.mjs';
+import { localizedMapStyle, themedMapStyle } from '../src/map-style.mjs';
 import { placeName } from '../src/place-name.mjs';
 import { readFile } from 'node:fs/promises';
 
@@ -70,4 +70,27 @@ test('local Cyrillic stays readable and a Latin label can replace a non-English 
   assert.equal(label(localizedMapStyle(original, 'ru'), { name: 'دبي', name_en: 'دبي', 'name:latin': 'Dubai' }), 'Dubai');
   assert.equal(label(localizedMapStyle(original, 'en'), { name: 'دبي', name_en: 'دبي', 'name:latin': 'Dubai' }), 'Dubai');
   assert.equal(placeName({ name: 'دبي', names: {} }, 'ru'), 'دبي'); // No invented translation.
+});
+
+test('dark cartography preserves localization, geometry rules and numeric shields without mutating light styles', () => {
+  const style = { version: 8, sources: {}, layers: [
+    { id: 'background', type: 'background', paint: { 'background-color': '#fff' } },
+    { id: 'water', type: 'fill', 'source-layer': 'water', filter: ['==', 'class', 'lake'], paint: { 'fill-color': '#ddd', 'fill-opacity': .8 } },
+    { id: 'road', type: 'line', 'source-layer': 'transportation', minzoom: 12, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 18, 8] } },
+    { id: 'street', type: 'symbol', 'source-layer': 'transportation_name', layout: { 'text-field': '{name}', 'text-font': ['Noto Sans Regular'] } },
+    { id: 'road_shield', type: 'symbol', layout: { 'text-field': ['get', 'ref'] }, paint: { 'text-color': '#000' } },
+  ] };
+  const localized = localizedMapStyle(style, 'ru'), before = structuredClone(localized);
+  const result = themedMapStyle(localized, 'dark');
+  assert.deepEqual(localized, before);
+  assert.deepEqual(themedMapStyle(localized, 'light'), before);
+  assert.deepEqual(result.sources, localized.sources);
+  assert.deepEqual(result.layers[1].filter, localized.layers[1].filter);
+  assert.equal(result.layers[1].paint['fill-opacity'], .8);
+  assert.deepEqual(result.layers[2].paint['line-width'], localized.layers[2].paint['line-width']);
+  assert.equal(result.layers[2].minzoom, 12);
+  assert.deepEqual(result.layers[3].layout, localized.layers[3].layout);
+  assert.deepEqual(result.layers[4], localized.layers[4]);
+  assert.notEqual(result.layers[0].paint['background-color'], result.layers[1].paint['fill-color']);
+  assert.notEqual(result.layers[0].paint['background-color'], result.layers[2].paint['line-color']);
 });

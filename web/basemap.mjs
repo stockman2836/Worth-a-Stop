@@ -1,5 +1,5 @@
 import * as L from './leaflet.mjs';
-import { localizedMapStyle } from './map-style.mjs';
+import { localizedMapStyle, themedMapStyle } from './map-style.mjs';
 import { nameTranslationRequest } from './name-translation.mjs';
 import { translateNames, translationAvailability } from './name-translations.mjs';
 import { diagnostic } from './diagnostics.mjs';
@@ -116,15 +116,15 @@ export function basemap(map, language, labels, message) {
         if (!context) throw Object.assign(Error('WebGL2 unavailable'), { code: 'webgl2-unavailable' });
         context.getExtension('WEBGL_lose_context')?.loseContext();
       }
-      let style = styles.get(theme);
+      let style = styles.get('positron');
       if (!style) {
-        const response = await fetch(`https://tiles.openfreemap.org/styles/${theme === 'dark' ? 'dark' : 'positron'}`, { signal });
+        const response = await fetch('https://tiles.openfreemap.org/styles/positron', { signal });
         if (!response.ok) throw Object.assign(Error('Map style HTTP ' + response.status), { code: 'style-unavailable' });
         style = await response.json(); localizedMapStyle(style, language);
-        styles.set(theme, style);
+        styles.set('positron', style);
       }
       if (!active()) return;
-      const localized = localizedMapStyle(style, language);
+      const localized = themedMapStyle(localizedMapStyle(style, language), theme);
       let vector;
       if (layer?.getMaplibreMap) {
         vector = layer.getMaplibreMap(); vector.setStyle(localized, { diff: false });

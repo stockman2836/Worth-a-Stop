@@ -186,7 +186,7 @@ a { color: inherit; }
 .city-workspace button { transition: background .15s, border-color .15s; }
 .change-city { border: 1px solid var(--line-strong); background: var(--surface); border-radius: .7rem; color: var(--accent); padding: .75rem 1rem; white-space: nowrap; }
 .change-city:hover { background: var(--accent-soft-hover); }
-.trip-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(12rem, 1.1fr); gap: 1.4rem; padding: 1.25rem 1.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; margin-bottom: 1.5rem; }
+.trip-form { display: block; padding: 1.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; margin-bottom: 1.5rem; }
 .trip-form .day-picker { display: flex; align-items: stretch; flex-direction: column; gap: .5rem; margin: 0; font-size: .8rem; color: var(--muted); font-weight: 500; }
 .trip-form input { width: 100%; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-soft); color: var(--ink); min-height: 2.8rem; }
 .trip-zone { border-left: 1px solid var(--line); padding-left: 1.5rem; display: flex; flex-direction: column; justify-content: center; gap: .5rem; font-size: .8rem; color: var(--muted); }
@@ -588,3 +588,39 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 .interest-option input[type=checkbox] { flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent); }
 .interest-hint { margin: .6rem 0 0; color: var(--muted); font-size: .75rem; line-height: 1.6; }
 .auto-plan-controls .clear-interests { padding: .4rem .6rem; font-size: .75rem; border-color: transparent; background: transparent; }
+
+/* The first decision is a walk, with detailed preferences available on demand. */
+.trip-form .auto-plan-controls { display: grid; grid-template-columns: minmax(12rem, 1fr) auto; gap: 1rem 2rem; border: 0; padding: 0; }
+.quick-plan-intro { grid-column: 1 / -1; }
+.quick-plan-intro h2 { font-size: 1.4rem; margin: 0 0 .45rem; }
+.quick-plan-intro p { color: var(--muted); margin: 0; line-height: 1.6; }
+.quick-plan-timing { display: flex; align-items: end; flex-wrap: wrap; gap: 1rem; }
+.quick-plan-timing .day-picker { flex: 0 1 13rem; }
+.quick-plan-window { margin: 0 0 .75rem; color: var(--muted); font-size: .875rem; }
+.quick-plan-durations { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.quick-plan-durations > span { width: 100%; font-size: .875rem; color: var(--muted); }
+.quick-plan-durations button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.quick-plan-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.quick-plan-actions .generate-day { padding: .9rem 1.5rem; font-size: 1rem; }
+.quick-plan-actions .quick-plan-explore { border-color: transparent; background: transparent; }
+.quick-plan-settings { grid-column: 1 / -1; border-top: 1px solid var(--line); min-width: 0; }
+#results .quick-plan-settings > summary, #results .walk-tools > summary { padding: 1rem 0 .3rem; font-size: .875rem; color: var(--secondary); }
+.quick-plan-exact-times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; padding-block: 1rem; }
+.quick-plan-settings-body { display: flex; flex-wrap: wrap; gap: 1rem; padding-top: 1rem; }
+.quick-plan-settings-body .pause-controls { width: 100%; }
+.walk-tools { margin-top: 1rem; border-top: 1px solid var(--line); }
+.city-workspace .trip-form label, .city-workspace .trip-form button, .city-workspace .trip-form legend,
+.city-workspace .trip-form .interest-hint, .city-workspace .trip-form .required-stops-note,
+.city-workspace .auto-plan-preview > p, .city-workspace .auto-plan-preview button { font-size: .875rem; }
+.city-workspace .trip-form input, .city-workspace .trip-form select { font-size: 1rem; }
+.city-workspace .trip-form input[type=checkbox] { width: 1rem; min-height: 0; }
+#results .city-workspace .stop-editor > summary { color: var(--muted); font-size: .875rem; padding-block: .6rem; }
+.city-workspace .stop-editor .itinerary-actions { margin-top: .75rem; }
+.city-workspace .stop-editor .itinerary-actions button,
+.city-workspace .stop-editor label,
+.city-workspace .stop-timing, .city-workspace .visit-hours { font-size: .875rem; }
+@media (max-width: 780px) {
+  .trip-form .auto-plan-controls { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .quick-plan-exact-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quick-plan-settings .trip-zone { grid-column: 1 / -1; }
+}

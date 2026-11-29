@@ -22,6 +22,15 @@ const copy = {
 
 export function cityWorkspace(city, language, calendarCopy, storage, signal, selection, onChangeCity, onReset) {
   const text = copy[language];
+  const quickText = language === 'ru' ? {
+    title: 'Твой день — без лишних настроек', hint: 'Выбери дату и составь прогулку. Места и переходы подберём сами.',
+    adjust: 'Настроить под себя', duration: 'Сколько времени есть?', hours: n => `${n} ч`,
+    explore: 'Сначала посмотреть карту', tools: 'Во время прогулки',
+  } : {
+    title: 'Your day, without the homework', hint: 'Pick a date and build a walk. We’ll find the stops and walking routes.',
+    adjust: 'Make it yours', duration: 'How much time do you have?', hours: n => `${n} hr`,
+    explore: 'Explore the map first', tools: 'During your walk',
+  };
   const element = document.createElement('section');
   element.className = 'city-workspace';
   const heading = document.createElement('div');
@@ -68,9 +77,52 @@ export function cityWorkspace(city, language, calendarCopy, storage, signal, sel
   const zoneValue = document.createElement('strong');
   zoneValue.textContent = city.timezone || 'UTC';
   zone.append(zoneTitle, zoneValue);
-  trip.append(itinerary.controls.date, itinerary.controls.start, itinerary.controls.end, zone, itinerary.controls.returnTrip);
   const autoPlan = autoPlanPanel(city, language, itinerary, places, storage, signal, selection?.pace, selection?.interests);
+  const intro = document.createElement('div'); intro.className = 'quick-plan-intro';
+  const quickTitle = document.createElement('h2'); quickTitle.textContent = quickText.title;
+  const quickHint = document.createElement('p'); quickHint.textContent = quickText.hint;
+  intro.append(quickTitle, quickHint);
+  const timing = document.createElement('div'); timing.className = 'quick-plan-timing';
+  const windowHint = document.createElement('p'); windowHint.className = 'quick-plan-window';
+  timing.append(itinerary.controls.date, windowHint);
+  const durations = document.createElement('div'); durations.className = 'quick-plan-durations';
+  durations.setAttribute('role', 'group'); durations.setAttribute('aria-label', quickText.duration);
+  const durationCaption = document.createElement('span'); durationCaption.textContent = quickText.duration;
+  durations.append(durationCaption);
+  const durationButtons = [2, 4, 8].map(hours => {
+    const button = document.createElement('button'); button.type = 'button'; button.textContent = quickText.hours(hours);
+    button.addEventListener('click', () => {
+      const start = itinerary.context().startTime;
+      if (!start) { advanced.open = true; itinerary.controls.start.querySelector('input').focus(); return; }
+      const minutes = Number(start.slice(0, 2)) * 60 + Number(start.slice(3));
+      itinerary.setTimeWindow(start, clockTime(Math.min(1439, minutes + hours * 60)));
+      syncPreview();
+    });
+    durations.append(button); return button;
+  });
+  const advanced = document.createElement('details'); advanced.className = 'quick-plan-settings';
+  const advancedTitle = document.createElement('summary'); advancedTitle.textContent = quickText.adjust;
+  const exactTimes = document.createElement('div'); exactTimes.className = 'quick-plan-exact-times';
+  exactTimes.append(itinerary.controls.start, itinerary.controls.end, zone);
+  advanced.append(advancedTitle, exactTimes, itinerary.controls.returnTrip);
+  const settings = document.createElement('div'); settings.className = 'quick-plan-settings-body';
+  settings.append(...autoPlan.settings);
+  advanced.append(settings);
+  const actions = document.createElement('div'); actions.className = 'quick-plan-actions';
+  actions.append(...autoPlan.buttons);
+  const exploreButton = document.createElement('button'); exploreButton.type = 'button'; exploreButton.className = 'quick-plan-explore';
+  exploreButton.textContent = quickText.explore;
+  exploreButton.addEventListener('click', () => {
+    map.scrollIntoView({ block: 'start', behavior: 'auto' }); tabButtons[0].focus({ preventScroll: true });
+  });
+  actions.append(exploreButton);
+  autoPlan.controls.append(intro, timing, durations, actions, advanced);
   trip.append(autoPlan.controls);
+  // Validation may focus an optional field; reveal its containing details first.
+  advanced.addEventListener('focusin', () => { advanced.open = true; });
+  actions.querySelector('.generate-day').addEventListener('click', () => {
+    autoPlan.element.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+  });
   const remaining = remainingDayPanel(city, language, itinerary, places, signal,
     () => ({ pace: autoPlan.getPace(), interests: autoPlan.getInterests(), pause: autoPlan.getPause() }), storage);
   const refreshSources = stopRefreshPanel(city, language, itinerary, signal);
@@ -147,7 +199,12 @@ export function cityWorkspace(city, language, calendarCopy, storage, signal, sel
   selectTab(selection?.tab === 'events' ? 1 : 0);
   explore.append(map, discovery);
   const plan = document.createElement('div'); plan.className = 'plan-column';
-  plan.append(refreshSources.element, remaining.element, autoPlan.element, itinerary.element);
+  const walkTools = document.createElement('details'); walkTools.className = 'walk-tools';
+  const toolsTitle = document.createElement('summary'); toolsTitle.textContent = quickText.tools;
+  walkTools.append(toolsTitle, remaining.element, refreshSources.element);
+  plan.append(autoPlan.element, itinerary.element, walkTools);
+  const syncTools = () => { walkTools.hidden = !itinerary.context().stops.length; };
+  itinerary.onChange(syncTools); syncTools();
   grid.append(explore, plan);
   const footnote = document.createElement('p');
   footnote.className = 'workspace-note';
@@ -156,8 +213,31 @@ export function cityWorkspace(city, language, calendarCopy, storage, signal, sel
   element.append(heading, resetStatus, trip, grid, footnote, reset.dialog);
   const startInput = itinerary.controls.start.querySelector('input');
   const syncPreview = () => { if (startInput.value) places.setTime(startInput.value); };
+  function clockTime(minutes) { return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`; }
+  function defaultTimes() {
+    const context = itinerary.context();
+    // Saved/manual time windows belong to the traveller, including incomplete ones.
+    if (context.startTime || context.endTime || context.stops.length) return;
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+      timeZone: city.timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date()).map(part => [part.type, part.value]));
+    const today = `${parts.year}-${parts.month}-${parts.day}`;
+    const now = Number(parts.hour) * 60 + Number(parts.minute);
+    if (context.day === today && now >= 1439) return;
+    const minutes = context.day === today ? Math.min(1438, Math.ceil(now / 15) * 15) : 540;
+    itinerary.setTimeWindow(clockTime(minutes), clockTime(Math.min(1439, minutes + 240)));
+  }
+  const syncDuration = () => {
+    const { startTime, endTime } = itinerary.context();
+    windowHint.textContent = [startTime && endTime ? `${startTime} – ${endTime}` : '', city.timezone || 'UTC'].filter(Boolean).join(' · ');
+    const minutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+    for (const [i, button] of durationButtons.entries()) button.setAttribute('aria-pressed', String(minutes(endTime) - minutes(startTime) === [2, 4, 8][i] * 60));
+  };
+  itinerary.onChange(syncDuration);
   startInput.addEventListener('change', syncPreview);
-  places.onDayChange(syncPreview);
+  places.onDayChange(() => { defaultTimes(); syncPreview(); });
+  defaultTimes(); syncDuration();
   if (!selection?.time) syncPreview();
   return {
     element,

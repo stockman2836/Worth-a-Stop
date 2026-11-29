@@ -321,6 +321,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     return button;
   }
   function render(result = store.read(activeDay), feedback = '') {
+    const openEditors = new Set([...list.querySelectorAll('.stop-editor[open]')].map(editor => editor.dataset.stop));
     timeline.cancelStartSelection();
     timeline.clearAlternative();
     replacementController?.abort();
@@ -355,6 +356,11 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       link.textContent = nameFor(stop);
       nameLinks.set(stop.id, { link, stop });
       item.append(link);
+      const editor = document.createElement('details'); editor.className = 'stop-editor';
+      editor.dataset.stop = `${activeDay}:${stop.id}`; editor.open = openEditors.has(editor.dataset.stop);
+      const editTitle = document.createElement('summary');
+      editTitle.textContent = language === 'ru' ? 'Изменить остановку' : 'Edit stop';
+      editor.append(editTitle);
       if (stop.verification) {
         const info = stop.verification, sourceStatus = document.createElement('p'); sourceStatus.className = 'stop-source-status';
         sourceStatus.dataset.availability = info.availability;
@@ -414,7 +420,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
           hours.textContent = stop.hours ? text.hours + ' · ' + stop.hours : '';
           const warning = document.createElement('p');
           warning.className = 'visit-hours';
-          item.append(hours, warning);
+          editor.append(hours); item.append(warning);
         }
         const label = document.createElement('label');
         label.className = 'day-picker';
@@ -430,7 +436,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
           if (!input.validity.valid) { status.textContent = stop.type === 'pause' ? text.reasons['pause-duration'] : text.invalid; return; }
           render(store.duration(activeDay, stop.id, input.value ? Number(input.value) : null));
         });
-        item.append(label);
+        editor.append(label);
         if (stop.type === 'place' && !stop.required) {
           const alternatives = alternativesPanel(stop, language, city.timezone, replacementContext,
             (context, id, replacement) => {
@@ -438,14 +444,14 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
               render(store.replace(activeDay, id, replacement, context.savedStops), text.replaced);
             }, timeline, storage, AbortSignal.any([signal, replacementController.signal]));
           alternativePanels.push(alternatives);
-          item.append(alternatives.element);
+          editor.append(alternatives.element);
           if (currentStops[index + 1]?.type === 'place') {
             const order = orderPanel(stop.id, language, city.timezone, replacementContext, (context, id) => {
               if (context.day !== activeDay || readStart() !== startInput.value) throw Error('Plan changed');
               render(store.swapAdjacent(activeDay, id, context.savedStops), text.reordered);
             }, AbortSignal.any([signal, replacementController.signal]));
             alternativePanels.push(order);
-            item.append(order.element);
+            editor.append(order.element);
           }
         }
       }
@@ -460,7 +466,8 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       const remove = button(text.remove, () => render(store.remove(activeDay, stop.id)));
       iconLabel(remove, 'trash-2', text.remove);
       actions.append(up, down, remove);
-      item.append(actions);
+      editor.append(actions);
+      item.append(editor);
       list.append(item);
     }
     status.textContent = [feedback, result.saved ? text.saved : text.temporary].filter(Boolean).join(' ');
@@ -494,6 +501,17 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     controls: { date: label, start: startLabel, end: endLabel, returnTrip: returning.element },
     mapButton: walking.mapButton,
     context,
+    setTimeWindow(start, end) {
+      const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+      if (!clock.test(start) || !clock.test(end) || start >= end) return false;
+      startInput.value = start;
+      endInput.value = end;
+      persistTime('start', start);
+      persistTime('end', end);
+      updateArrivals();
+      changed();
+      return true;
+    },
     setPlaceNames(places) {
       placeNames = new Map(places.map(place => [place.url, Object.fromEntries(Object.entries(place.names ?? {})
         .filter(([, value]) => typeof value === 'string' && value.trim()))]));

@@ -159,14 +159,14 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
   const map = document.createElement('button'); map.type = 'button'; map.textContent = text.map;
   const mapHint = document.createElement('p'); mapHint.className = 'auto-plan-note'; mapHint.hidden = true; mapHint.textContent = text.mapHint;
   actions.append(apply, map); actions.hidden = true;
-  element.append(heading, message, note, list, actions, mapHint);
+  element.append(heading, message, list, actions, mapHint, note);
   const clock = new Intl.DateTimeFormat(language, { timeZone: city.timezone || 'UTC', hour: '2-digit', minute: '2-digit' });
   let active, proposal, expected, signature, renderSuggestion;
   const meals = mealOptionsPanel(language, signal, result => {
     if (!renderSuggestion || fingerprint() !== signature) { invalidate(); return false; }
     timeline.clearDraft(); mapHint.hidden = true; renderSuggestion(result); return true;
   });
-  note.after(meals.element);
+  element.append(meals.element);
   const fingerprint = () => JSON.stringify([itinerary.context(), pace.value, getInterests(), pause.value()]);
   function clear() {
     active?.abort(); active = undefined; proposal = expected = signature = renderSuggestion = undefined;
@@ -194,6 +194,12 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
   });
   cancel.addEventListener('click', () => { clear(); message.textContent = text.cancelled; });
   signal.addEventListener('abort', clear, { once: true });
+  function reveal(control) {
+    for (let parent = control?.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    control?.focus();
+  }
   run.addEventListener('click', async () => {
     clear(); element.hidden = false;
     const context = itinerary.context();
@@ -201,12 +207,12 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
     const end = city.timezone && localInstant(context.day, context.endTime, city.timezone);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
       message.textContent = city.timezone ? text.validation : text.zone;
-      itinerary.controls[!context.startTime ? 'start' : 'end'].querySelector('input').focus();
+      reveal(itinerary.controls[!context.startTime ? 'start' : 'end'].querySelector('input'));
       return;
     }
     if (!validReturnTrip(context.returnTrip ?? null) || context.returnTrip && end - context.returnTrip.bufferMinutes * 60000 <= start) {
       message.textContent = context.returnTrip?.point ? text.returnBuffer : text.returnPoint;
-      itinerary.controls.returnTrip?.querySelector(context.returnTrip?.point ? '.return-buffer' : '.return-mode')?.focus();
+      reveal(itinerary.controls.returnTrip?.querySelector(context.returnTrip?.point ? '.return-buffer' : '.return-mode'));
       return;
     }
     const interests = getInterests();
@@ -215,7 +221,7 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
     const rows = (Array.isArray(pending) ? pending : pending ? [pending] : []).filter(row => !pinnedPauses.some(stop => matchesPause(row, stop, context.day, city.timezone)));
     const pauseSettings = rows.length ? Array.isArray(pending) ? rows : rows[0] : null;
     try { pauseWindows(pauseSettings, context.day, city.timezone, start, end - (context.returnTrip?.bufferMinutes || 0) * 60000); }
-    catch { message.textContent = text.pauseInvalid; pause.focus(); return; }
+    catch { message.textContent = text.pauseInvalid; reveal(pause.element); pause.focus(); return; }
     expected = context; signature = fingerprint();
     const controller = new AbortController(); active = controller;
     const combined = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(90000)]);
@@ -297,5 +303,6 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
       const title = itinerary.element.querySelector('h2'); title.tabIndex = -1; title.focus({ preventScroll: true });
     } catch { clear(); message.textContent = text.changed; }
   });
-  return { element, controls, getPace: () => pace.value, getInterests, getPause: () => pause.value() };
+  return { element, controls, settings: [interestsBox, requiredNote, pause.element, paceLabel], buttons: [run, cancel],
+    getPace: () => pace.value, getInterests, getPause: () => pause.value() };
 }

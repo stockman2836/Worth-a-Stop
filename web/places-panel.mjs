@@ -355,8 +355,11 @@ export function placesPanel(city, language, signal, open, selection) {
       pickerBox.hidden = false;
       pickHint.textContent = purpose === 'return' ? (language === 'ru'
         ? 'Выберите точку возвращения на карте. С клавиатуры перемещайте карту стрелками и нажмите Enter. Escape отменяет выбор.'
-        : 'Choose the return point on the map. Pan with arrow keys and press Enter. Escape cancels.') : text.pickHint;
-      iconLabel(cancelPick, 'x', purpose === 'return' ? (language === 'ru' ? 'Отменить выбор возвращения' : 'Cancel return point selection') : text.cancelPick);
+        : 'Choose the return point on the map. Pan with arrow keys and press Enter. Escape cancels.') : purpose === 'resume' ? (language === 'ru'
+        ? 'Где ты сейчас? Нажми на карту или перемести её стрелками и нажми Enter. Escape отменяет выбор.'
+        : 'Where are you now? Click the map, or pan with arrow keys and press Enter. Escape cancels.') : text.pickHint;
+      iconLabel(cancelPick, 'x', purpose === 'return' ? (language === 'ru' ? 'Отменить выбор возвращения' : 'Cancel return point selection') : purpose === 'resume' ?
+        (language === 'ru' ? 'Отменить выбор текущей точки' : 'Cancel current point selection') : text.cancelPick);
       details.open = true;
       ensureMap();
       configureOrigin();

@@ -109,6 +109,7 @@ const copy = {
 
 export function itineraryPanel(city, language, timeline, storage, signal, onExplore, initialStopId) {
   const listeners = new Set();
+  const selectionListeners = new Set();
   let skipped;
   function changed() {
     if (skipped && skipped.expected !== JSON.stringify(context())) { skipped = undefined; undoSkip.hidden = true; }
@@ -562,6 +563,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       badge.textContent = index === 0 ? walkText.next : walkText.selected;
     }
     timeline.setSelectedStop?.(selectedId);
+    for (const listener of selectionListeners) listener();
   }
   function selectStop(id, showMap = false) {
     const stop = currentStops.find(stop => stop.id === id);
@@ -581,6 +583,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     context,
     selectStop,
     getSelectedStop: () => selectedId,
+    onSelectionChange(listener) { selectionListeners.add(listener); },
     setTimeWindow(start, end) {
       const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
       if (!clock.test(start) || !clock.test(end) || start >= end) return false;

@@ -65,18 +65,48 @@ const copy = {
 
 export function remainingDayPanel(city, language, itinerary, timeline, signal, getPreferences, storage) {
   const text = copy[language];
+  const quick = language === 'ru' ? {
+    title: 'Продолжить прогулку', hint: 'Укажи, где ты сейчас. Подберём оставшийся маршрут с учётом времени.',
+    atStop: name => `Я у «${name}»`, editTime: 'Изменить время', details: 'Что сохранится при пересчёте',
+    map: 'Другая точка на карте', today: 'Сегодня',
+  } : {
+    title: 'Continue your walk', hint: 'Choose where you are now. We’ll check what still fits your day.',
+    atStop: name => `I’m at ${name}`, editTime: 'Change time', details: 'What replanning preserves',
+    map: 'Another point on the map', today: 'Today',
+  };
   const element = document.createElement('details'); element.className = 'remaining-day';
-  const summary = document.createElement('summary'); iconLabel(summary, 'undo-2', text.title);
-  const hint = document.createElement('p'); hint.textContent = text.hint;
+  const summary = document.createElement('summary'); iconLabel(summary, 'undo-2', quick.title);
+  const hint = document.createElement('p'); hint.textContent = quick.hint;
+  const explanation = document.createElement('details'); explanation.className = 'resume-explanation';
+  const explanationTitle = document.createElement('summary'); explanationTitle.textContent = quick.details;
+  const explanationText = document.createElement('p'); explanationText.textContent = text.hint;
+  explanation.append(explanationTitle, explanationText);
   const fields = document.createElement('div'); fields.className = 'remaining-day-fields';
+  const timeNote = document.createElement('p'); timeNote.className = 'resume-clock';
+  const timeSettings = document.createElement('details'); timeSettings.className = 'resume-time-settings';
+  const timeTitle = document.createElement('summary'); timeTitle.textContent = quick.editTime;
   const label = document.createElement('label'); label.className = 'day-picker';
   const time = document.createElement('input'); time.type = 'time'; time.step = '60'; time.className = 'resume-time'; label.append(text.time, time);
-  const now = button(text.now, () => { time.value = localClock(city.timezone); invalidate(); }); now.className = 'resume-now';
+  const now = button(text.now, () => { manualTime = false; syncClock(true); invalidate(); }); now.className = 'resume-now';
+  timeSettings.append(timeTitle, label, now);
   const pointNote = document.createElement('p'); pointNote.className = 'resume-point'; pointNote.setAttribute('role', 'status');
-  const pick = button(text.pick, () => {
+  const useStop = button('', () => {
+    const stop = selectedStop();
+    if (!stop?.location) return;
+    cancelPointPick();
+    point = { ...stop.location }; pointTitle = placeName(stop, language); showPoint(); invalidate();
+  }); useStop.className = 'resume-at-stop';
+  const pick = button(quick.map, () => {
+    const revision = ++pickRevision, selectedDay = itinerary.context().day;
+    picking = true;
     pointNote.textContent = text.picking;
-    timeline.pickStart(value => { if (signal.aborted) return; point = { ...value }; showPoint(); invalidate(); }, showPoint, 'resume');
-  }); pick.className = 'pick-resume'; iconLabel(pick, 'map-pin', text.pick);
+    timeline.pickStart(value => {
+      if (signal.aborted || revision !== pickRevision || selectedDay !== itinerary.context().day) return;
+      picking = false;
+      point = { ...value }; pointTitle = ''; showPoint(); invalidate();
+      element.scrollIntoView({ block: 'nearest', behavior: 'auto' }); run.focus({ preventScroll: true });
+    }, () => { if (revision === pickRevision) { picking = false; showPoint(); } }, 'resume');
+  }); pick.className = 'pick-resume'; iconLabel(pick, 'map-pin', quick.map);
   const run = button(text.run, generate); run.className = 'replan-remaining'; iconLabel(run, 'route', text.run);
   const cancel = button(text.cancel, () => { clear(); message.textContent = text.cancelled; }); cancel.hidden = true;
   const message = document.createElement('p'); message.className = 'remaining-status'; message.setAttribute('role', 'status');
@@ -96,11 +126,13 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
     timeline.showDraft(proposal.legs, withTripEndpoints(proposal.stops, point, expected.returnTrip, {
       originTitle: text.origin, returnTitle: text.returnTitle, deadline: proposal.returnTrip?.deadline, returnWhenEmpty: true }));
   }); map.className = 'preview-remaining';
-  actions.append(apply, map); preview.append(title, note, list, omitted, actions);
-  fields.append(label, now, pick, pointNote, run, cancel); element.append(summary, hint, fields, message, preview);
+  actions.append(apply, map); preview.append(title, list, omitted, actions, note);
+  const pointChoices = document.createElement('div'); pointChoices.className = 'resume-point-choices'; pointChoices.append(useStop, pick);
+  fields.append(timeNote, timeSettings, pointChoices, pointNote, run, cancel); element.append(summary, hint, fields, message, preview, explanation);
   const clock = new Intl.DateTimeFormat(language, { timeZone: city.timezone || 'UTC', hour: '2-digit', minute: '2-digit' });
   const coordinate = new Intl.NumberFormat(language, { maximumFractionDigits: 5 });
-  let day, point = null, active, expected, proposal, signature;
+  const calendarDate = new Intl.DateTimeFormat(language, { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
+  let day, point = null, pointTitle = '', active, expected, proposal, signature, manualTime = false, pickRevision = 0, picking = false;
   const replacements = remainingAlternativesPanel(language, signal, result => {
     if (!proposal || fingerprint() !== signature) { invalidate(); return false; }
     timeline.clearDraft(); renderProposal(result); return true;
@@ -108,7 +140,24 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
   omitted.after(replacements.element);
   function button(label, action) { const value = document.createElement('button'); value.type = 'button'; value.textContent = label; value.addEventListener('click', action); return value; }
   const fingerprint = () => JSON.stringify([itinerary.context(), time.value, point, getPreferences()]);
-  function showPoint() { pointNote.textContent = point ? `${text.point}: ${coordinate.format(point.latitude)} · ${coordinate.format(point.longitude)}` : text.missing; }
+  function showPoint() { pointNote.textContent = point ? `${text.point}: ${pointTitle ? pointTitle + ' · ' : ''}${coordinate.format(point.latitude)} · ${coordinate.format(point.longitude)}` : text.missing; }
+  function cancelPointPick() {
+    ++pickRevision;
+    const wasPicking = picking; picking = false;
+    if (wasPicking) timeline.cancelStartSelection?.();
+    showPoint();
+  }
+  function selectedStop() { return itinerary.context().stops.find(stop => !stop.completed && stop.id === itinerary.getSelectedStop?.()); }
+  function syncStop() {
+    const stop = selectedStop(); useStop.hidden = !stop?.location;
+    useStop.textContent = stop ? quick.atStop(placeName(stop, language)) : '';
+  }
+  function syncClock(update = false) {
+    const today = city.timezone && itinerary.context().day === todayIn(city.timezone);
+    now.disabled = !today;
+    if (update && today) time.value = localClock(city.timezone);
+    timeNote.textContent = [today ? quick.today : calendarDate.format(new Date(day + 'T12:00:00Z')), time.value, city.timezone || 'UTC'].filter(Boolean).join(' · ');
+  }
   function clear() {
     active?.abort(); active = proposal = expected = signature = undefined;
     replacements.clear();
@@ -122,11 +171,13 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
   function refresh() {
     const context = itinerary.context(); element.hidden = !context.stops.length;
     if (day !== context.day) {
-      clear(); day = context.day; point = null;
+      clear(); cancelPointPick();
+      day = context.day; point = null; pointTitle = ''; manualTime = false;
       time.value = city.timezone && day === todayIn(city.timezone) ? localClock(city.timezone) : context.startTime;
-      now.disabled = !city.timezone || day !== todayIn(city.timezone);
+      timeSettings.open = !city.timezone || day !== todayIn(city.timezone);
       showPoint(); message.textContent = '';
     }
+    syncClock(); syncStop();
     invalidate();
   }
   function renderProposal(result) {
@@ -163,6 +214,9 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
     preview.hidden = false;
   }
   async function generate() {
+    syncClock(!manualTime);
+    if (picking) { message.textContent = text.missing; return; }
+    if (!point) { message.textContent = text.missing; (useStop.hidden ? pick : useStop).focus(); return; }
     clear(); expected = itinerary.context(); signature = fingerprint();
     const controller = new AbortController(); active = controller;
     const combined = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(90000)]);
@@ -174,6 +228,7 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
       if (result.remainingConflict) {
         const { code, stop } = result.remainingConflict;
         message.textContent = [text.conflict, stop && (stop.type === 'return' ? text.returnTitle : placeName(stop, language)), text.reasons[code]].filter(Boolean).join(' ');
+        if (code === 'time-window') { timeSettings.open = true; time.focus(); }
         return;
       }
       renderProposal(result);
@@ -183,7 +238,16 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
       message.textContent = error.name === 'TimeoutError' ? text.timeout : text.error;
     } finally { if (active === controller) { active = undefined; run.disabled = false; cancel.hidden = true; message.removeAttribute('aria-busy'); } }
   }
-  for (const name of ['input', 'change']) time.addEventListener(name, invalidate);
+  for (const name of ['input', 'change']) time.addEventListener(name, () => { manualTime = true; syncClock(); invalidate(); });
+  element.addEventListener('toggle', () => {
+    if (signal.aborted) return;
+    if (element.open) { syncClock(!manualTime); syncStop(); invalidate(); }
+    else {
+      cancelPointPick();
+      clear(); message.textContent = '';
+    }
+  });
+  itinerary.onSelectionChange?.(syncStop);
   itinerary.onChange(refresh); signal.addEventListener('abort', clear, { once: true }); refresh();
   return { element, invalidate };
 }

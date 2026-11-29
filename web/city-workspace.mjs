@@ -201,8 +201,8 @@ export function cityWorkspace(city, language, calendarCopy, storage, signal, sel
   const plan = document.createElement('div'); plan.className = 'plan-column';
   const walkTools = document.createElement('details'); walkTools.className = 'walk-tools';
   const toolsTitle = document.createElement('summary'); toolsTitle.textContent = quickText.tools;
-  walkTools.append(toolsTitle, remaining.element, refreshSources.element);
-  plan.append(autoPlan.element, itinerary.element, walkTools);
+  walkTools.append(toolsTitle, refreshSources.element);
+  plan.append(autoPlan.element, remaining.element, itinerary.element, walkTools);
   const syncTools = () => { walkTools.hidden = !itinerary.context().stops.length; };
   itinerary.onChange(syncTools); syncTools();
   grid.append(explore, plan);

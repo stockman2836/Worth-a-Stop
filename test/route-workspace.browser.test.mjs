@@ -75,6 +75,15 @@ test('route cards and markers share selection, skipping is reversible, and compl
       check(cards().length===2,'Visited history should still restore stops');
       selected().querySelector('.go-to-stop').click();
       await wait(()=>marker()&&root().querySelector('.places-map').dataset.basemap==='vector');
+      const resume=root().querySelector('.remaining-day');
+      check(!resume.closest('.walk-tools'),'Continue should be directly accessible beside the plan');
+      resume.open=true;await new Promise(r=>setTimeout(r,30));
+      check(resume.querySelector('.resume-at-stop').textContent.includes(selected().querySelector('.select-plan-stop').textContent),'The resume shortcut should name the selected stop');
+      resume.querySelector('.resume-at-stop').click();
+      changeTime(resume.querySelector('.resume-time'),'11:00');
+      resume.querySelector('.replan-remaining').click();
+      await wait(()=>!resume.querySelector('.remaining-preview').hidden);
+      function changeTime(input,value){input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));}
       window.routeWorkspaceController=controller;
       window.scrollTo(0,root().querySelector('.workspace-grid').getBoundingClientRect().top+scrollY-20);
       return cards().length;

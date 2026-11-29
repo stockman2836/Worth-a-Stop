@@ -631,6 +631,17 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 .city-workspace .stop-quick-actions .complete-stop { float: none; }
 .city-workspace .itinerary-stops > li:not(.selected-stop) .stop-quick-actions { display: none; }
 .selected-route-stop { outline: 3px solid var(--warm); outline-offset: 4px; box-shadow: 0 0 0 7px var(--surface); }
+.remaining-day .resume-clock { flex-basis: 100%; margin: 0; font-variant-numeric: tabular-nums; color: var(--ink); }
+.resume-time-settings { width: 100%; }
+#results .resume-time-settings > summary, #results .resume-explanation > summary { font-size: .875rem; color: var(--secondary); padding-block: .6rem; }
+.resume-time-settings .day-picker { margin-block: .7rem; }
+.resume-point-choices { display: flex; flex-wrap: wrap; gap: .6rem; width: 100%; }
+.resume-point-choices button { text-align: left; overflow-wrap: anywhere; max-width: 100%; }
+.remaining-day .resume-at-stop { border-color: var(--accent); color: var(--accent); }
+.city-workspace .remaining-day { border-color: var(--accent-line); }
+.city-workspace .remaining-day > summary { color: var(--accent); }
+.city-workspace .remaining-day p, .city-workspace .remaining-day button, .city-workspace .remaining-day label { font-size: .875rem; }
+#results .remaining-day .replan-remaining, #results .remaining-day .apply-remaining { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 @media (max-width: 780px) {
   .trip-form .auto-plan-controls { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .quick-plan-exact-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }

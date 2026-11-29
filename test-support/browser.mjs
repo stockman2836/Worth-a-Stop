@@ -39,7 +39,7 @@ export async function browserHarness(t) {
       }
     });
     const server = spawn(process.execPath, ['bin/site.mjs'], { cwd: new URL('../', import.meta.url),
-      env: { ...process.env, PORT: process.env.BROWSER_TEST_PORT || '0', PLACE_CACHE_DIR: 'off' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      env: { ...process.env, PORT: process.env.BROWSER_TEST_PORT || '0', PLACE_CACHE_DIR: 'off', LOCAL_AI_ENABLED: '0' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     children.push(server);
     const address = await output(server, 'stdout', /(http:\/\/127\.0\.0\.1:\d+)/);
     const browser = spawn(process.env.CHROME_BIN, ['--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-sandbox', '--no-first-run',

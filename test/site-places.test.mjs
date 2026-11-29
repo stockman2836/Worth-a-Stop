@@ -32,7 +32,7 @@ test('place API separates city identities and local searches, validates scope an
     await import('./bin/site.mjs');
   `;
   const child = spawn(process.execPath, ['--input-type=module', '--eval', script], {
-    cwd: new URL('../', import.meta.url), env: { ...process.env, PORT: process.env.BROWSER_TEST_PORT || '0', PLACE_CACHE_DIR: 'off' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: new URL('../', import.meta.url), env: { ...process.env, PORT: process.env.BROWSER_TEST_PORT || '0', PLACE_CACHE_DIR: 'off', LOCAL_AI_ENABLED: '0' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const notices = [];
   child.stdout.on('data', bytes => notices.push(String(bytes)));

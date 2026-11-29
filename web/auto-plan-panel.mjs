@@ -9,6 +9,7 @@ import { pauseControls } from './pause-controls.mjs';
 import { pauseWindows, matchesPause, pauseVenue } from './planned-pause.mjs';
 import { mealOptionsPanel } from './meal-options-panel.mjs';
 import { unvisitedCandidates, unfinishedPause } from './remaining-day.mjs';
+import { planningRecommendations } from './planning-recommendations.mjs';
 
 const copy = {
   ru: { pace: 'Темп прогулки', paces: { relaxed: 'Спокойный', balanced: 'Обычный', active: 'Насыщенный' },
@@ -228,8 +229,10 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
     run.disabled = true; cancel.hidden = false; message.textContent = text.gathering; message.setAttribute('aria-busy', 'true');
     try {
       const candidates = unvisitedCandidates(await loadPlanCandidates(city, context.day, { signal: combined, storage }), context.stops);
+      const recommendedIds = await planningRecommendations(city, context, candidates, { language, pace: pace.value, interests }, { signal: combined });
+      combined.throwIfAborted();
       const result = await generateDayPlan({ ...context, timeZone: city.timezone, pace: pace.value, interests, pause: pauseSettings,
-        ...candidates, required: context.stops.filter(stop => stop.type === 'place' && stop.required && !stop.completed), fixed: pinnedPauses }, {
+        ...candidates, recommendedIds, required: context.stops.filter(stop => stop.type === 'place' && stop.required && !stop.completed), fixed: pinnedPauses }, {
         signal: combined, onProgress: progress => { if (active === controller) message.textContent = text.checking(progress.stops); },
       });
       if (active !== controller || signal.aborted) return;

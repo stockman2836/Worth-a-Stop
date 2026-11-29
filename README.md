@@ -261,24 +261,26 @@ Dates and clock times follow the publication. A date-only event has `time: null`
 
 The bilingual desktop website comes first. A mobile adaptation is planned for a later stage.
 
-### Planned background intelligence
+### Background recommendations
 
-The agreed direction is an internal recommendation stage behind **Plan my day**. It will recommend a coherent set of stops, preferred visiting times and short contextual tips in Russian and English. The first runtime is local Ollama with Qwen3 4B; an external API can be added later behind the same server-side interface. The model currently runs through a separate command-line prototype. It is not yet connected to the website's automatic planner.
+**Plan my day** now includes an internal recommendation stage using local Ollama with Qwen3 4B. It prioritizes known candidates before the existing planner checks the itinerary. There is no chat interface or extra form. An external API can be added later behind the server-side adapter. Preferred visiting times and supported contextual tips remain planned features; model time preferences are not yet used to schedule evening visits.
 
 The integration follows the existing flow:
 
 1. Load city places and dated events through the existing source adapters. Retain stable source identities, published hours, availability and source freshness; missing or stale information remains explicit.
 2. On the server, give the model a bounded catalogue of those candidates and the trip constraints. It may recommend known candidate IDs and soft time preferences. It cannot create coordinates, admission availability, published hours or event times, or remove user commitments.
 3. Validate the response and pass accepted preferences to the existing planner. Walking routes, opening hours, fixed sessions, breaks, must-visit stops and the return deadline remain checked by application code. Model suggestions are advisory; they never bypass feasibility checks or directly edit the saved itinerary.
-4. Show tips only for the final accepted stops and timings. Each factual tip needs supporting source evidence; subjective advice must be phrased as a suggestion. A sunset recommendation requires a calculated sunset time and a feasible visit, while claims about queues or access need current evidence. Omit unsupported tips.
+4. In the next stage, show tips only for the final accepted stops and timings. Each factual tip needs supporting source evidence; subjective advice must be phrased as a suggestion. A sunset recommendation requires a calculated sunset time and a feasible visit, while claims about queues or access need current evidence. Omit unsupported tips.
 
-The first implementation will cover candidate selection and supported tips using already loaded sources. Time preferences require explicit support in the planner: changing candidate order alone does not guarantee an evening visit. Additional source discovery comes later and must use the existing fetching, parsing and source-validation rules. A model's remembered knowledge is not a live city source, and retrieved pages are data rather than instructions.
+The current implementation covers candidate selection using already loaded sources. Recommended places can enter the planner pool beyond its ordinary shortlist, while ordinary candidates remain available if those recommendations are closed or infeasible. A bounded scoring preference influences selection; recommendations never make a stop mandatory. Time preferences require explicit support in the planner: changing candidate order alone does not guarantee an evening visit. Additional source discovery comes later and must use the existing fetching, parsing and source-validation rules. A model's remembered knowledge is not a live city source, and retrieved pages are data rather than instructions.
 
-Model calls will have bounded input/output, a timeout, cancellation, caching tied to city/date/preferences/source revisions, and server-only configuration. Send only data needed for this request, not the traveller's full history. Invalid output, an unavailable model or an exhausted budget falls back to the existing planner. Source loading and the first map render must not wait for the model. Provider-specific code stays behind a small adapter. Running locally avoids a paid inference API but still requires local memory, compute and source access; it does not make the model's knowledge current.
+The website sends a bounded catalogue, city, date, time window, starting point, pace and interests to the same-origin `/api/plan-recommendations` endpoint. Saved visit history and the full itinerary are not included. The endpoint accepts bounded JSON, rejects cross-origin requests, and returns source IDs only; provider configuration and model code remain server-side. The server caches successful recommendations for five minutes, keyed by the request snapshot, with at most 32 records. Changes to the catalogue, hours, sessions, date, location or preferences produce a different key. Cancellation prevents stale results from being cached or applied.
 
-Candidate preparation is a separate pure step inside `src/auto-plan.mjs`; it retains the existing deduplication, required stops, event eligibility and shortlist behaviour. The website still uses this planner without model recommendations. No public model endpoint or generated tip is active yet.
+When the site starts, it warms the model in the background. Cold, unavailable or busy models immediately use ordinary planning without queuing another request. Warm recommendation requests have a 4.5-second inference budget and a 5.5-second browser deadline. Failures enter a 30-second cooldown; a later planning request may trigger another background warm-up. Successful calls retain the model for ten minutes, with an eight-minute readiness window. There is no automatic retry loop or model-driven map loading. Set `LOCAL_AI_ENABLED=0` on the site process to disable this stage. Developer diagnostics use `[Worth a Stop][planning]` in the browser and server consoles.
 
-### Local model prototype
+Candidate preparation remains a separate step inside `src/auto-plan.mjs`; it retains deduplication, required stops, event eligibility, walking limits and return checks. Applying a suggestion still requires an explicit action. Running locally avoids a paid inference API but requires local memory, compute and source access; it does not make the model's knowledge current.
+
+### Local model setup
 
 The current Windows workspace has portable Ollama **0.40.19** under `.cache/ai/runtime` and **qwen3:4b** weights under `.cache/ai/models`. Both directories are ignored by Git; cloning the repository does not install them. The portable Windows archive was downloaded from the [official Ollama release](https://github.com/ollama/ollama/releases/tag/v0.40.19) and checked against its published SHA-256 digest, `0114b9f103d783b96f14390cf7f11d0fa360040b3ee9941f370fdee503cca308`. Alternatively, install Ollama separately so the `ollama` command is on your PATH. The launcher uses the workspace executable when present, otherwise PATH.
 
@@ -288,18 +290,18 @@ Start the local runtime in its own terminal:
 npm run ai:serve
 ```
 
-In a second terminal, download the configured model if needed and check a synthetic catalogue:
+In a second terminal, download the configured model if needed and start the website:
 
 ```sh
 npm run ai:pull
-npm run ai:check -- test/fixtures/ai-city-catalogue.json
+node --watch bin/site.mjs
 ```
 
 The launcher binds to `127.0.0.1:11435`, stores model weights in this workspace, disables Ollama cloud access, and limits concurrent inference and loaded models to one. Ollama also creates its standard local identity files under `~/.ollama`. The launcher does not change the website's port or register a system service. Stop it with Ctrl+C. `LOCAL_AI_URL` can override the loopback HTTP endpoint and `LOCAL_AI_MODEL` the local model name; cloud model names are rejected. The model registry is contacted when downloading weights. Inference uses the local runtime; city sources still require their existing network access.
 
 `src/local-model.mjs` accepts a bounded catalogue of up to 24 usable, distinct source records and returns advisory source IDs with soft time preferences. Up to eight eligible dated events get space before places; unavailable, undated and out-of-window sessions are excluded. It gives the model bounded display fields, approximate straight-line distances when a starting point is known, and opaque IDs. Schema-constrained JSON is requested without thinking output, with at most the selected pace's stop count, 512 output tokens and an 8K context. Runtime validation rejects unknown IDs, duplicates, extra fields, invalid time preferences, truncated output and responses larger than 32 KiB. Outages, invalid responses and the 20-second deadline return `status: unavailable`; explicit caller cancellation propagates. It does not fetch new places, save an itinerary or enforce suggested visiting times. The caller must still use the route planner before presenting a route.
 
-The fixture is explicitly fictional and is not a live city benchmark. On the current RTX 4070 SUPER, the first cold request took about 63 seconds including model initialization; later RU/EN requests over this eight-place fixture took approximately 1.1–1.5 seconds. These timings are not a production latency guarantee. The next integration needs background warm-up, cancellation and fallback so a cold model never holds up the map or a normal day plan. The initial setup check ran before the final deadline guard; an over-budget result is now rejected even if the event-loop abort callback has not fired. The check command may therefore report a timeout on a cold start; inspect `.cache/ai/server.log` when the runtime was started with log redirection and retry explicitly after it is ready.
+For a separate diagnostic request, run `npm run ai:check -- test/fixtures/ai-city-catalogue.json`. This fixture is fictional and is not a live city benchmark. On the current RTX 4070 SUPER, the initial cold setup took about 63 seconds; later RU/EN requests over this eight-place fixture took approximately 1.1–1.5 seconds. A subsequent background warm-up took about five seconds and a real site API request about 1.3 seconds. These timings are not a production latency guarantee. The diagnostic command has a 20-second deadline and may time out on a cold start; the website instead returns ordinary planning while warming happens separately. An over-budget result is rejected even if its event-loop abort callback has not fired. When using an existing site process without watch mode, restart it to load the new server endpoint.
 
 We keep ideas and acceptance criteria in a local `ROADMAP.md` at the repository root. Git ignores this file. We build one end-to-end feature at a time. Once it works through the website or CLI, we document how to use it here and remove the completed item from the roadmap.
 

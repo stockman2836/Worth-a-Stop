@@ -10,8 +10,12 @@ import { createWalkingRouter } from '../src/walking-router.mjs';
 import { createNameTranslator } from '../src/name-translator.mjs';
 import { createMealSearch, createPauseVenueSearch } from '../src/meal-search.mjs';
 import { createStopRefresh, validRefreshRequest } from '../src/stop-refresh-source.mjs';
+import { createRecommendationService } from '../src/recommendation-service.mjs';
+import { validRecommendationRequest } from '../src/recommendation-request.mjs';
 
 const assets = new Map([
+  ['/planning-recommendations.mjs', ['../web/planning-recommendations.mjs', 'text/javascript']],
+  ['/recommendation-request.mjs', ['../src/recommendation-request.mjs', 'text/javascript']],
   ['/stop-verification.mjs', ['../src/stop-verification.mjs', 'text/javascript']],
   ['/stop-refresh.mjs', ['../src/stop-refresh.mjs', 'text/javascript']],
   ['/stop-refresh-panel.mjs', ['../web/stop-refresh-panel.mjs', 'text/javascript']],
@@ -102,6 +106,8 @@ const searchPlaces = createPlaceSearch({ diskCache: process.env.PLACE_CACHE_DIR 
   createPlaceCache(process.env.PLACE_CACHE_DIR || fileURLToPath(new URL('../.cache/places', import.meta.url))) });
 const walkingRoute = createWalkingRouter();
 const refreshStops = createStopRefresh();
+const recommendations = createRecommendationService({ enabled: process.env.LOCAL_AI_ENABLED !== '0',
+  log: state => console.info('[Worth a Stop][planning]', state) });
 const searchMeals = createMealSearch({ cache: process.env.PLACE_CACHE_DIR === 'off' ? undefined :
   createPlaceCache(fileURLToPath(new URL('../.cache/meal-venues', import.meta.url)), { limit: 200 }) });
 const searchRest = createPauseVenueSearch({ kind: 'rest', cache: process.env.PLACE_CACHE_DIR === 'off' ? undefined :
@@ -109,6 +115,28 @@ const searchRest = createPauseVenueSearch({ kind: 'rest', cache: process.env.PLA
 const translateNames = createNameTranslator({ cache: process.env.PLACE_CACHE_DIR === 'off' ? undefined :
   createPlaceCache(fileURLToPath(new URL('../.cache/translations', import.meta.url)), { limit: 3000 }) });
 const server = createServer(async (request, response) => {
+  if (request.method === 'POST' && request.url === '/api/plan-recommendations') {
+    if (request.headers['content-type']?.split(';')[0].trim() !== 'application/json' ||
+        request.headers.origin && request.headers.origin !== 'http://' + request.headers.host) { response.writeHead(403).end(); return; }
+    let input;
+    try {
+      let bytes = 0; const chunks = [];
+      for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+        bytes += chunk.length; if (bytes > 65536) { request.resume(); throw Error('Too large'); } chunks.push(chunk);
+      }
+      input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (!validRecommendationRequest(input)) throw Error('Invalid request');
+    } catch { response.writeHead(400).end(); return; }
+    const controller = new AbortController();
+    response.once('close', () => { if (!response.writableEnded) controller.abort(); });
+    try {
+      const result = await recommendations.select(input, { signal: controller.signal });
+      if (!response.destroyed) response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(result));
+    } catch {
+      if (!response.destroyed) response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end('{"status":"unavailable","selections":[]}');
+    }
+    return;
+  }
   if (request.method === 'POST' && request.url === '/api/stop-refresh') {
     let input;
     try {
@@ -256,4 +284,6 @@ const server = createServer(async (request, response) => {
 
 server.listen(Number(process.env.PORT ?? 3000), '127.0.0.1', () => {
   console.log(`Worth a Stop: http://127.0.0.1:${server.address().port}`);
+  recommendations.prewarm();
 });
+server.once('close', () => recommendations.close());

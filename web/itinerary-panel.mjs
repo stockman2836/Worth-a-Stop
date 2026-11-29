@@ -107,10 +107,26 @@ const copy = {
       'event-ended': 'The event ends before arrival. Check the plan.' } },
 };
 
-export function itineraryPanel(city, language, timeline, storage, signal, onExplore) {
+export function itineraryPanel(city, language, timeline, storage, signal, onExplore, initialStopId) {
   const listeners = new Set();
-  function changed() { for (const listener of listeners) listener(); }
+  let skipped;
+  function changed() {
+    if (skipped && skipped.expected !== JSON.stringify(context())) { skipped = undefined; undoSkip.hidden = true; }
+    for (const listener of listeners) listener();
+  }
   const text = copy[language];
+  const walkText = language === 'ru' ? {
+    next: 'Дальше по плану', selected: 'Выбрано на карте', go: 'Иду сюда', source: 'Открыть источник',
+    skip: 'Пропустить', undo: 'Вернуть остановку', skipped: 'Остановка пропущена. План пересчитывается.',
+    replace: 'Заменить', walk: 'От предыдущей остановки', fromStart: 'От точки старта',
+    startsHere: 'Начало прогулки', unknownWalk: 'Переход пока не рассчитан', visit: 'На посещение',
+  } : {
+    next: 'Next on your route', selected: 'Selected on map', go: 'Go here', source: 'Open source',
+    skip: 'Skip', undo: 'Restore stop', skipped: 'Stop skipped. Recalculating your plan.',
+    replace: 'Replace', walk: 'From the previous stop', fromStart: 'From your starting point',
+    startsHere: 'The walk starts here', unknownWalk: 'Walking leg not yet calculated', visit: 'Visit',
+  };
+  let selectedId = initialStopId;
   const store = itineraryStore(city.id, storage);
   const points = startingPointStore(city.id, storage);
   let origin = null;
@@ -144,6 +160,12 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
   const historyList = document.createElement('ul'); history.append(historyTitle, historyList);
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
+  const undoSkip = button(walkText.undo, () => {
+    if (!skipped || skipped.expected !== JSON.stringify(context())) return;
+    const before = skipped.stops; selectedId = skipped.id; skipped = undefined; undoSkip.hidden = true;
+    render(store.replaceAll(activeDay, before.filter(stop => !stop.completed), store.read(activeDay).stops, { allowEmpty: true }));
+  });
+  undoSkip.className = 'undo-skip'; undoSkip.hidden = true;
   const startLabel = document.createElement('label');
   startLabel.className = 'day-picker itinerary-start';
   const startInput = document.createElement('input');
@@ -197,7 +219,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
   const settingsTitle = document.createElement('summary');
   settingsTitle.textContent = text.settings;
   settings.append(settingsTitle, originControls, originStatus, zone);
-  element.append(title, label, startLabel, endLabel, emptyState, settings, timingStatus, windowStatus, list, history, status);
+  element.append(title, label, startLabel, endLabel, emptyState, settings, timingStatus, windowStatus, list, history, status, undoSkip);
   let currentStops = [], hasHistory = false;
   let placeNames = new Map();
   const nameLinks = new Map();
@@ -261,6 +283,12 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
         time.waiting > 0 && text.waiting + ' · ' + minutes.format(time.waiting),
         time.late > 0 && (currentStops[index].type === 'pause' ? text.pauseLate : text.late) + ' · ' + minutes.format(time.late),
         time.reason && !(currentStops[index].type === 'pause' && time.late > 0) && text.reasons[time.reason]].filter(Boolean).join(' · ');
+      const stop = currentStops[index];
+      const previous = index ? currentStops[index - 1] : origin ? itineraryRoute[0] : null;
+      const leg = previous && routeLegs.find(leg => leg.from.id === previous.id && leg.to.id === stop.id);
+      item.querySelector('.stop-walk').textContent = previous ?
+        `${index ? walkText.walk : walkText.fromStart} · ${leg?.status === 'ok' ? minutes.format(Math.ceil(leg.duration / 60)) : walkText.unknownWalk}` : walkText.startsHere;
+      item.querySelector('.stop-visit').textContent = Number.isInteger(stop.duration) ? `${walkText.visit} · ${minutes.format(stop.duration)}` : '';
       if (currentStops[index].type === 'place' || pauseVenue(currentStops[index])) {
         const check = visitOpeningState(currentStops[index].hours, pauseVenue(currentStops[index]) ? time.visitStart : time.arrival, time.departure, city.timezone);
         const warning = item.querySelector('.visit-hours');
@@ -328,6 +356,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     replacementController = new AbortController();
     alternativePanels = [];
     currentStops = result.stops.filter(stop => !stop.completed);
+    if (!currentStops.some(stop => stop.id === selectedId)) selectedId = currentStops[0]?.id;
     hasHistory = result.stops.some(stop => stop.completed);
     emptyState.hidden = currentStops.length > 0;
     count.textContent = text.count(currentStops.length);
@@ -344,23 +373,33 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       const link = document.createElement('a'); link.href = stop.url; link.textContent = nameFor(stop);
       nameLinks.set(stop.id, { link, stop });
       const restore = button(text.restore, () => {
-        render(store.complete(activeDay, stop.id, false)); nameLinks.get(stop.id)?.link.focus({ preventScroll: true });
+        selectedId = stop.id;
+        render(store.complete(activeDay, stop.id, false)); nameLinks.get(stop.id)?.title?.focus({ preventScroll: true });
       });
       restore.className = 'restore-completed'; iconLabel(restore, 'undo-2', text.restore);
       item.append(link, restore); historyList.append(item);
     }
     for (const [index, stop] of currentStops.entries()) {
       const item = document.createElement('li');
+      item.dataset.stopId = stop.id;
+      item.tabIndex = -1;
+      const badge = document.createElement('p'); badge.className = 'stop-selection-label';
+      item.append(badge);
+      const select = button(nameFor(stop), () => selectStop(stop.id, true));
+      select.className = 'select-plan-stop';
       const link = document.createElement('a');
       link.href = stop.url;
       link.textContent = nameFor(stop);
-      nameLinks.set(stop.id, { link, stop });
-      item.append(link);
+      nameLinks.set(stop.id, { link, stop, title: select });
+      // Keep the published source available while making the stop title a map action.
+      link.className = 'stop-source-link'; link.setAttribute('aria-label', `${walkText.source}: ${nameFor(stop)}`);
+      item.append(select);
       const editor = document.createElement('details'); editor.className = 'stop-editor';
       editor.dataset.stop = `${activeDay}:${stop.id}`; editor.open = openEditors.has(editor.dataset.stop);
       const editTitle = document.createElement('summary');
       editTitle.textContent = language === 'ru' ? 'Изменить остановку' : 'Edit stop';
       editor.append(editTitle);
+      editor.append(link);
       if (stop.verification) {
         const info = stop.verification, sourceStatus = document.createElement('p'); sourceStatus.className = 'stop-source-status';
         sourceStatus.dataset.availability = info.availability;
@@ -371,11 +410,10 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       }
       const complete = button(text.completed, () => {
         render(store.complete(activeDay, stop.id, true));
-        (list.children[Math.min(index, list.children.length - 1)]?.querySelector('.complete-stop') ?? historyTitle).focus({ preventScroll: true });
+        (list.querySelector('.selected-stop .select-plan-stop') ?? historyTitle).focus({ preventScroll: true });
       });
       complete.className = 'complete-stop'; complete.setAttribute('aria-label', text.completed + ' · ' + nameFor(stop));
       iconLabel(complete, 'check', text.completed);
-      item.append(complete);
       if (stop.type === 'pause' && pauseVenue(stop)) {
         const label = document.createElement('label'); label.className = 'required-stop-toggle';
         const input = document.createElement('input'); input.type = 'checkbox'; input.className = 'pin-pause-venue'; input.checked = stop.venuePinned === true;
@@ -402,7 +440,18 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       }
       const timing = document.createElement('p');
       timing.className = 'stop-timing';
-      item.append(timing);
+      const walk = document.createElement('p'); walk.className = 'stop-walk';
+      const visit = document.createElement('p'); visit.className = 'stop-visit';
+      item.append(walk, visit, timing);
+      const quickActions = document.createElement('div'); quickActions.className = 'stop-quick-actions';
+      const go = button(walkText.go, () => selectStop(stop.id, true)); go.className = 'go-to-stop'; go.disabled = !stop.location;
+      const skip = button(walkText.skip, () => {
+        const before = store.read(activeDay).stops;
+        render(store.remove(activeDay, stop.id), walkText.skipped);
+        skipped = { stops: before, id: stop.id, expected: JSON.stringify(context()) }; undoSkip.hidden = false;
+        (list.querySelector('.selected-stop') ?? undoSkip).focus({ preventScroll: true });
+      });
+      skip.className = 'skip-stop'; quickActions.append(go, skip, complete); item.append(quickActions);
       if (stop.type === 'event') {
         const time = document.createElement('p');
         time.textContent = stop.start === null ? text.unknown : text.fixed + ' · ' + when.format(stop.start) +
@@ -445,6 +494,11 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
             }, timeline, storage, AbortSignal.any([signal, replacementController.signal]));
           alternativePanels.push(alternatives);
           editor.append(alternatives.element);
+          const replace = button(walkText.replace, () => {
+            editor.open = true; alternatives.element.open = true;
+            alternatives.element.querySelector('summary').focus();
+          });
+          replace.className = 'replace-plan-stop'; quickActions.insertBefore(replace, skip);
           if (currentStops[index + 1]?.type === 'place') {
             const order = orderPanel(stop.id, language, city.timezone, replacementContext, (context, id) => {
               if (context.day !== activeDay || readStart() !== startInput.value) throw Error('Plan changed');
@@ -473,11 +527,13 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     status.textContent = [feedback, result.saved ? text.saved : text.temporary].filter(Boolean).join(' ');
     walks.hidden = routeStops(result.stops).length < 2;
     walking.update(routeStops(result.stops));
+    updateSelection();
     updateArrivals();
     changed();
   }
   function setDay(day) {
     try { nextDate(day); } catch { return; }
+    if (day !== activeDay) selectedId = undefined;
     date.value = day;
     activeDay = day;
     startInput.value = readStart();
@@ -495,12 +551,36 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     return structuredClone({ day: activeDay, startTime: startInput.value, endTime: endInput.value,
       origin: points.read(activeDay).point, returnTrip: returning.trip(), stops: store.read(activeDay).stops });
   }
+  function updateSelection() {
+    for (const [index, item] of [...list.children].entries()) {
+      const selected = item.dataset.stopId === selectedId;
+      item.classList.toggle('selected-stop', selected);
+      item.querySelector('.select-plan-stop').setAttribute('aria-pressed', String(selected));
+      if (selected) item.setAttribute('aria-current', 'step'); else item.removeAttribute('aria-current');
+      const badge = item.querySelector('.stop-selection-label');
+      badge.hidden = !selected;
+      badge.textContent = index === 0 ? walkText.next : walkText.selected;
+    }
+    timeline.setSelectedStop?.(selectedId);
+  }
+  function selectStop(id, showMap = false) {
+    const stop = currentStops.find(stop => stop.id === id);
+    if (!stop) return;
+    selectedId = id; updateSelection();
+    if (showMap) timeline.showStop?.(stop);
+    else {
+      const item = [...list.children].find(item => item.dataset.stopId === id);
+      item?.scrollIntoView({ block: 'nearest', behavior: 'auto' }); item?.focus({ preventScroll: true });
+    }
+  }
   render();
   return {
     element,
     controls: { date: label, start: startLabel, end: endLabel, returnTrip: returning.element },
     mapButton: walking.mapButton,
     context,
+    selectStop,
+    getSelectedStop: () => selectedId,
     setTimeWindow(start, end) {
       const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
       if (!clock.test(start) || !clock.test(end) || start >= end) return false;
@@ -515,7 +595,10 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     setPlaceNames(places) {
       placeNames = new Map(places.map(place => [place.url, Object.fromEntries(Object.entries(place.names ?? {})
         .filter(([, value]) => typeof value === 'string' && value.trim()))]));
-      for (const { link, stop } of nameLinks.values()) link.textContent = nameFor(stop);
+      for (const { link, stop, title } of nameLinks.values()) {
+        link.textContent = nameFor(stop);
+        if (title) { title.textContent = nameFor(stop); link.setAttribute('aria-label', `${walkText.source}: ${nameFor(stop)}`); }
+      }
       walking.setNameResolver(nameFor);
     },
     onChange(listener) { listeners.add(listener); },

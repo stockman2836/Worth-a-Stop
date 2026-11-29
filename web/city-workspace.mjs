@@ -60,7 +60,7 @@ export function cityWorkspace(city, language, calendarCopy, storage, signal, sel
     selectTab(0);
     discovery.scrollIntoView({ block: 'start', behavior: 'auto' });
     tabButtons[0].focus({ preventScroll: true });
-  });
+  }, selection?.stopId);
   places.setItinerary(itinerary);
   const events = calendarsPanel(city, true, language, calendarCopy, storage, places.getDay(), signal, places);
   const trip = document.createElement('form');
@@ -242,6 +242,6 @@ export function cityWorkspace(city, language, calendarCopy, storage, signal, sel
   return {
     element,
     announceReset(message) { resetStatus.textContent = message; },
-    selection() { return { ...places.selection(), tab: panels[1].hidden ? 'places' : 'events', pace: autoPlan.getPace(), interests: autoPlan.getInterests() }; },
+    selection() { return { ...places.selection(), stopId: itinerary.getSelectedStop(), tab: panels[1].hidden ? 'places' : 'events', pace: autoPlan.getPace(), interests: autoPlan.getInterests() }; },
   };
 }

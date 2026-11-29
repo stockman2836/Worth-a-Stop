@@ -94,6 +94,7 @@ export function placesPanel(city, language, signal, open, selection) {
   let alternative;
   let draft;
   let route = { legs: [], stops: [] };
+  let selectedStop;
   let origin = null;
   let destination = null, destinationTitle;
   let startSelection;
@@ -211,10 +212,11 @@ export function placesPanel(city, language, signal, open, selection) {
     if (map || !details.open || signal.aborted) return;
     mapBox.hidden = false;
     map = placesMap(mapBox, city, [], { ...text, name: place => placeName(place, language),
-      territory: value => territoryLabel(value, language) }, index => listView.select(index), selection?.mapView);
+      territory: value => territoryLabel(value, language), onRouteSelect: id => itinerary?.selectStop?.(id) }, index => listView.select(index), selection?.mapView);
     map.setEvents(events);
     map.setEventsVisible(eventToggle.checked);
     map.setRoute(route.legs, route.stops, route.focused);
+    map.selectRouteStop(selectedStop);
     configureOrigin();
     updateHours();
     if (draft) map.previewPlan(draft.legs, draft.stops);
@@ -277,10 +279,11 @@ export function placesPanel(city, language, signal, open, selection) {
       }
       if (map) map.setPlaces(places, hostArrived);
       else map = placesMap(mapBox, city, places, { ...text, name: place => placeName(place, language),
-        territory: value => territoryLabel(value, language) }, select, selection?.mapView);
+        territory: value => territoryLabel(value, language), onRouteSelect: id => itinerary?.selectStop?.(id) }, select, selection?.mapView);
       map.setEvents(events);
       map.setEventsVisible(eventToggle.checked);
       map.setRoute(route.legs, route.stops, route.focused);
+      map.selectRouteStop(selectedStop);
       configureOrigin();
       loadedPlaces = places;
       itinerary?.setPlaceNames(places);
@@ -369,6 +372,16 @@ export function placesPanel(city, language, signal, open, selection) {
       mapBox.scrollIntoView({ block: 'center', behavior: 'auto' });
     },
     setRoute(legs, stops) { route = { legs, stops, focused: route.focused }; map?.setRoute(legs, stops, route.focused); },
+    setSelectedStop(id) { selectedStop = id; map?.selectRouteStop(id); },
+    showStop(stop) {
+      if (!stop.location) return;
+      draft = alternative = undefined; map?.clearPreview();
+      cancelStartSelection();
+      route.focused = false;
+      details.open = true; ensureMap();
+      map?.selectRouteStop(stop.id, true);
+      mapBox.scrollIntoView({ block: 'center', behavior: 'auto' });
+    },
     showRoute() {
       route.focused = true;
       details.open = true;

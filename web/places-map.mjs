@@ -55,6 +55,26 @@ export function placesMap(container, city, places, labels, onSelect, view) {
   }
   const discoveryLayer = L.layerGroup().addTo(map);
   const focusLayer = L.layerGroup().addTo(map);
+  const routeMarkers = new Map();
+  let selectedStop;
+  function selectRouteStop(id, focus = false) {
+    selectedStop = id;
+    for (const [key, marker] of routeMarkers) {
+      const active = id !== undefined && key === id;
+      marker.getElement()?.classList.toggle('selected-route-stop', active);
+      marker.getElement()?.setAttribute('aria-pressed', String(active));
+      marker.setZIndexOffset(active ? 2400 : 1500);
+    }
+    const marker = routeMarkers.get(id);
+    if (focus && marker) {
+      map.setView(marker.getLatLng(), Math.max(map.getZoom(), 16), { animate: !motion.matches });
+      marker.openPopup();
+    }
+  }
+  function registerRouteMarker(marker, stop) {
+    routeMarkers.set(stop.id, marker);
+    marker.on('click', () => { selectRouteStop(stop.id); labels.onRouteSelect?.(stop.id); });
+  }
   let placeItems = places.map((place, index) => ({ ...place, kind: 'place', key: 'p:' + index, index }));
   let placesByUrl = new Map(placeItems.map(place => [place.url, place]));
   let events = [], eventItems = [], states = [], eventStates = new Map(), onlyAvailable = false;
@@ -347,6 +367,7 @@ export function placesMap(container, city, places, labels, onSelect, view) {
     },
     setRoute(legs, stops, fit = false) {
       routeLayer.clearLayers();
+      routeMarkers.clear();
       for (const leg of legs.filter(leg => leg.status === 'ok')) {
         L.polyline(leg.geometry.coordinates.map(([lon, lat]) => [lat, lon]), {
           color: '#16485c', weight: 5, opacity: .8, className: 'walking-route',
@@ -355,14 +376,16 @@ export function placesMap(container, city, places, labels, onSelect, view) {
       let visitNumber = 0;
       for (const stop of stops) {
         if (!stop.location || stop.type === 'origin' || stop.type === 'return') continue;
-        if (stop.type === 'pause') { pauseMarker(stop, ++visitNumber).addTo(routeLayer); continue; }
+        if (stop.type === 'pause') { registerRouteMarker(pauseMarker(stop, ++visitNumber).addTo(routeLayer), stop); continue; }
         const popup = document.createElement('a');
         popup.href = stop.url;
         popup.textContent = nameFor(stop);
         const icon = L.divIcon({ className: 'route-stop', html: String(++visitNumber), iconSize: [28, 28], iconAnchor: [14, 14] });
-        L.marker([stop.location.latitude, stop.location.longitude], { icon, title: nameFor(stop), alt: nameFor(stop), zIndexOffset: 1500 })
+        const marker = L.marker([stop.location.latitude, stop.location.longitude], { icon, title: nameFor(stop), alt: nameFor(stop), zIndexOffset: 1500 })
           .bindPopup(popup).addTo(routeLayer);
+        registerRouteMarker(marker, stop);
       }
+      selectRouteStop(selectedStop);
       const points = legs.filter(leg => leg.status === 'ok').flatMap(leg => leg.geometry.coordinates.map(([lon, lat]) => [lat, lon]));
       points.push(...stops.filter(stop => stop.location).map(stop => [stop.location.latitude, stop.location.longitude]));
       if (fit && points.length) map.fitBounds(L.latLngBounds(points), { padding: [32, 32], maxZoom: 16, animate: !motion.matches });
@@ -371,6 +394,7 @@ export function placesMap(container, city, places, labels, onSelect, view) {
       states = value; onlyAvailable = availableOnly; refresh();
     },
     select(index) { selectItem(placeItems[index]); },
+    selectRouteStop,
     setEvents(value) {
       if (focused?.kind === 'event') clearFocus(false);
       events = value;

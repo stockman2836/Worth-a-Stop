@@ -619,6 +619,18 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 .city-workspace .stop-editor .itinerary-actions button,
 .city-workspace .stop-editor label,
 .city-workspace .stop-timing, .city-workspace .visit-hours { font-size: .875rem; }
+.city-workspace .select-plan-stop { display: block; padding: 0; border: 0; background: transparent; text-align: left; color: var(--ink); font: inherit; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+.city-workspace .select-plan-stop:hover { color: var(--accent); text-decoration: underline; }
+.city-workspace .selected-stop { background: var(--accent-soft); border-radius: .7rem; box-shadow: 0 0 0 .6rem var(--accent-soft); }
+.city-workspace .stop-selection-label { margin: 0 0 .4rem; color: var(--accent); font-size: .875rem; font-weight: 600; }
+.city-workspace .stop-walk, .city-workspace .stop-visit { margin: .45rem 0; color: var(--secondary); font-size: .875rem; line-height: 1.5; }
+.stop-visit:empty { display: none; }
+.stop-quick-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-block: .75rem; }
+.city-workspace .stop-quick-actions button, .city-workspace .undo-skip { font: inherit; font-size: .875rem; padding: .55rem .7rem; border: 1px solid var(--line-strong); border-radius: .5rem; background: var(--surface); color: var(--secondary); }
+.city-workspace .stop-quick-actions .go-to-stop { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.city-workspace .stop-quick-actions .complete-stop { float: none; }
+.city-workspace .itinerary-stops > li:not(.selected-stop) .stop-quick-actions { display: none; }
+.selected-route-stop { outline: 3px solid var(--warm); outline-offset: 4px; box-shadow: 0 0 0 7px var(--surface); }
 @media (max-width: 780px) {
   .trip-form .auto-plan-controls { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .quick-plan-exact-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }

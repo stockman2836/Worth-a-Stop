@@ -25,25 +25,8 @@ function distance(a, b) {
   return 12742 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
-export async function generateDayPlan({ day, startTime, endTime, timeZone, pace = 'balanced', interests = [], origin = null, returnTrip = null, pause = null, required = [], fixed = [], places = [], events = [] },
-  { signal, fetchResponse = fetch, onProgress = () => {} } = {}) {
-  const start = timeZone && localInstant(day, startTime, timeZone);
-  const end = timeZone && localInstant(day, endTime, timeZone);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || !Object.hasOwn(paces, pace) ||
-      !Array.isArray(interests) || interests.some(id => !interestIds.includes(id)) || !Array.isArray(required) || !Array.isArray(fixed) ||
-      !validReturnTrip(returnTrip) || origin !== null && !eventLocation(origin?.latitude, origin?.longitude)) throw Error('Invalid planning options');
-  const returnDeadline = returnTrip ? end - returnTrip.bufferMinutes * 60000 : end;
-  if (returnDeadline <= start) throw Error('Invalid planning options');
-  const destination = returnTrip && returnStop(returnTrip.point, 'Return', returnDeadline);
-  const windows = pauseWindows(pause, day, timeZone, start, returnDeadline).filter(window => !fixed.some(stop => stop.type === 'pause' &&
-    (window.key && stop.pauseKey ? window.key === stop.pauseKey : window.kind === stop.pauseKind && window.start === stop.start && window.end === stop.end)));
-  const pauseOptions = windows[0] ?? null;
-  const multiplePauses = windows.length > 1;
-  signal?.throwIfAborted();
-  const profile = paces[pace];
-  const blocked = [...required, ...fixed].find(sourceBlocked);
-  if (blocked) return { stops: [], entries: [], requiredConflict: { code: 'source-status', stop: blocked } };
-  interests = normalizeInterests(interests);
+// Candidate preparation is independent of route feasibility and network calls.
+function prepareDayCandidates({ required, fixed, places, events, interests, origin, pace, start, end }) {
   const candidates = [], ids = new Set();
   let skippedEvents = 0;
   for (const item of required) {
@@ -79,6 +62,29 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
   }
   const pool = [...candidates.filter(c => c.stop.type !== 'event' || c.mandatory), ...candidates.filter(c => c.stop.type === 'event' && !c.mandatory)
     .sort((a,b) => a.stop.start - b.stop.start).slice(0, 12)];
+  return { pool, skippedEvents };
+}
+
+export async function generateDayPlan({ day, startTime, endTime, timeZone, pace = 'balanced', interests = [], origin = null, returnTrip = null, pause = null, required = [], fixed = [], places = [], events = [] },
+  { signal, fetchResponse = fetch, onProgress = () => {} } = {}) {
+  const start = timeZone && localInstant(day, startTime, timeZone);
+  const end = timeZone && localInstant(day, endTime, timeZone);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || !Object.hasOwn(paces, pace) ||
+      !Array.isArray(interests) || interests.some(id => !interestIds.includes(id)) || !Array.isArray(required) || !Array.isArray(fixed) ||
+      !validReturnTrip(returnTrip) || origin !== null && !eventLocation(origin?.latitude, origin?.longitude)) throw Error('Invalid planning options');
+  const returnDeadline = returnTrip ? end - returnTrip.bufferMinutes * 60000 : end;
+  if (returnDeadline <= start) throw Error('Invalid planning options');
+  const destination = returnTrip && returnStop(returnTrip.point, 'Return', returnDeadline);
+  const windows = pauseWindows(pause, day, timeZone, start, returnDeadline).filter(window => !fixed.some(stop => stop.type === 'pause' &&
+    (window.key && stop.pauseKey ? window.key === stop.pauseKey : window.kind === stop.pauseKind && window.start === stop.start && window.end === stop.end)));
+  const pauseOptions = windows[0] ?? null;
+  const multiplePauses = windows.length > 1;
+  signal?.throwIfAborted();
+  const profile = paces[pace];
+  const blocked = [...required, ...fixed].find(sourceBlocked);
+  if (blocked) return { stops: [], entries: [], requiredConflict: { code: 'source-status', stop: blocked } };
+  interests = normalizeInterests(interests);
+  const { pool, skippedEvents } = prepareDayCandidates({ required, fixed, places, events, interests, origin, pace, start, end });
   const stops = [], entries = [], legs = [], categories = new Set(), routes = new Map();
   let checks = 0, failedRoutes = 0, limited = false, finalReturn, finalPause, visitCount = 0;
   async function legTo(from, to) {

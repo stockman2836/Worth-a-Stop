@@ -261,6 +261,23 @@ Dates and clock times follow the publication. A date-only event has `time: null`
 
 The bilingual desktop website comes first. A mobile adaptation is planned for a later stage.
 
+### Planned background intelligence
+
+The agreed direction is an internal recommendation stage behind **Plan my day**. It will recommend a coherent set of stops, preferred visiting times and short contextual tips in Russian and English. The first model will run locally; an external API can be added later behind the same server-side interface. This is a planned capability: no model is installed or connected yet, and the exact runtime/model still needs validation.
+
+The integration follows the existing flow:
+
+1. Load city places and dated events through the existing source adapters. Retain stable source identities, published hours, availability and source freshness; missing or stale information remains explicit.
+2. On the server, give the model a bounded catalogue of those candidates and the trip constraints. It may recommend known candidate IDs and soft time preferences. It cannot create coordinates, admission availability, published hours or event times, or remove user commitments.
+3. Validate the response and pass accepted preferences to the existing planner. Walking routes, opening hours, fixed sessions, breaks, must-visit stops and the return deadline remain checked by application code. Model suggestions are advisory; they never bypass feasibility checks or directly edit the saved itinerary.
+4. Show tips only for the final accepted stops and timings. Each factual tip needs supporting source evidence; subjective advice must be phrased as a suggestion. A sunset recommendation requires a calculated sunset time and a feasible visit, while claims about queues or access need current evidence. Omit unsupported tips.
+
+The first implementation will cover candidate selection and supported tips using already loaded sources. Time preferences require explicit support in the planner: changing candidate order alone does not guarantee an evening visit. Additional source discovery comes later and must use the existing fetching, parsing and source-validation rules. A model's remembered knowledge is not a live city source, and retrieved pages are data rather than instructions.
+
+Model calls will have bounded input/output, a timeout, cancellation, caching tied to city/date/preferences/source revisions, and server-only configuration. Send only data needed for this request, not the traveller's full history. Invalid output, an unavailable model or an exhausted budget falls back to the existing planner. Source loading and the first map render must not wait for the model. Provider-specific code stays behind a small adapter. Running locally avoids a paid inference API but still requires local memory, compute and source access; it does not make the model's knowledge current.
+
+Candidate preparation is now a separate pure step inside `src/auto-plan.mjs`; it retains the existing deduplication, required stops, event eligibility and shortlist behaviour. It currently feeds the same planner without model recommendations. No model-specific dependency, endpoint or generated tip is active yet.
+
 We keep ideas and acceptance criteria in a local `ROADMAP.md` at the repository root. Git ignores this file. We build one end-to-end feature at a time. Once it works through the website or CLI, we document how to use it here and remove the completed item from the roadmap.
 
 We maintain a single application and keep data access separate from presentation. We introduce shared abstractions when multiple parts of the app need them. Cities such as Budapest serve as test cases. The app fetches its data automatically from external sources.

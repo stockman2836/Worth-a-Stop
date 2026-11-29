@@ -263,7 +263,7 @@ The bilingual desktop website comes first. A mobile adaptation is planned for a 
 
 ### Planned background intelligence
 
-The agreed direction is an internal recommendation stage behind **Plan my day**. It will recommend a coherent set of stops, preferred visiting times and short contextual tips in Russian and English. The first model will run locally; an external API can be added later behind the same server-side interface. This is a planned capability: no model is installed or connected yet, and the exact runtime/model still needs validation.
+The agreed direction is an internal recommendation stage behind **Plan my day**. It will recommend a coherent set of stops, preferred visiting times and short contextual tips in Russian and English. The first runtime is local Ollama with Qwen3 4B; an external API can be added later behind the same server-side interface. The model currently runs through a separate command-line prototype. It is not yet connected to the website's automatic planner.
 
 The integration follows the existing flow:
 
@@ -276,7 +276,30 @@ The first implementation will cover candidate selection and supported tips using
 
 Model calls will have bounded input/output, a timeout, cancellation, caching tied to city/date/preferences/source revisions, and server-only configuration. Send only data needed for this request, not the traveller's full history. Invalid output, an unavailable model or an exhausted budget falls back to the existing planner. Source loading and the first map render must not wait for the model. Provider-specific code stays behind a small adapter. Running locally avoids a paid inference API but still requires local memory, compute and source access; it does not make the model's knowledge current.
 
-Candidate preparation is now a separate pure step inside `src/auto-plan.mjs`; it retains the existing deduplication, required stops, event eligibility and shortlist behaviour. It currently feeds the same planner without model recommendations. No model-specific dependency, endpoint or generated tip is active yet.
+Candidate preparation is a separate pure step inside `src/auto-plan.mjs`; it retains the existing deduplication, required stops, event eligibility and shortlist behaviour. The website still uses this planner without model recommendations. No public model endpoint or generated tip is active yet.
+
+### Local model prototype
+
+The current Windows workspace has portable Ollama **0.40.19** under `.cache/ai/runtime` and **qwen3:4b** weights under `.cache/ai/models`. Both directories are ignored by Git; cloning the repository does not install them. The portable Windows archive was downloaded from the [official Ollama release](https://github.com/ollama/ollama/releases/tag/v0.40.19) and checked against its published SHA-256 digest, `0114b9f103d783b96f14390cf7f11d0fa360040b3ee9941f370fdee503cca308`. Alternatively, install Ollama separately so the `ollama` command is on your PATH. The launcher uses the workspace executable when present, otherwise PATH.
+
+Start the local runtime in its own terminal:
+
+```sh
+npm run ai:serve
+```
+
+In a second terminal, download the configured model if needed and check a synthetic catalogue:
+
+```sh
+npm run ai:pull
+npm run ai:check -- test/fixtures/ai-city-catalogue.json
+```
+
+The launcher binds to `127.0.0.1:11435`, stores model weights in this workspace, disables Ollama cloud access, and limits concurrent inference and loaded models to one. Ollama also creates its standard local identity files under `~/.ollama`. The launcher does not change the website's port or register a system service. Stop it with Ctrl+C. `LOCAL_AI_URL` can override the loopback HTTP endpoint and `LOCAL_AI_MODEL` the local model name; cloud model names are rejected. The model registry is contacted when downloading weights. Inference uses the local runtime; city sources still require their existing network access.
+
+`src/local-model.mjs` accepts a bounded catalogue of up to 24 usable, distinct source records and returns advisory source IDs with soft time preferences. Up to eight eligible dated events get space before places; unavailable, undated and out-of-window sessions are excluded. It gives the model bounded display fields, approximate straight-line distances when a starting point is known, and opaque IDs. Schema-constrained JSON is requested without thinking output, with at most the selected pace's stop count, 512 output tokens and an 8K context. Runtime validation rejects unknown IDs, duplicates, extra fields, invalid time preferences, truncated output and responses larger than 32 KiB. Outages, invalid responses and the 20-second deadline return `status: unavailable`; explicit caller cancellation propagates. It does not fetch new places, save an itinerary or enforce suggested visiting times. The caller must still use the route planner before presenting a route.
+
+The fixture is explicitly fictional and is not a live city benchmark. On the current RTX 4070 SUPER, the first cold request took about 63 seconds including model initialization; later RU/EN requests over this eight-place fixture took approximately 1.1–1.5 seconds. These timings are not a production latency guarantee. The next integration needs background warm-up, cancellation and fallback so a cold model never holds up the map or a normal day plan. The initial setup check ran before the final deadline guard; an over-budget result is now rejected even if the event-loop abort callback has not fired. The check command may therefore report a timeout on a cold start; inspect `.cache/ai/server.log` when the runtime was started with log redirection and retry explicitly after it is ready.
 
 We keep ideas and acceptance criteria in a local `ROADMAP.md` at the repository root. Git ignores this file. We build one end-to-end feature at a time. Once it works through the website or CLI, we document how to use it here and remove the completed item from the roadmap.
 

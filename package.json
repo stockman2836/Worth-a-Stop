@@ -2,7 +2,10 @@
   "name": "worth-a-stop",
   "private": true,
   "scripts": {
-    "icons:build": "node bin/icons.mjs"
+    "icons:build": "node bin/icons.mjs",
+    "ai:serve": "node bin/local-ai.mjs serve",
+    "ai:pull": "node bin/local-ai.mjs pull",
+    "ai:check": "node bin/ai-check.mjs"
   },
   "engines": {
     "node": ">=22"

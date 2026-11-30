@@ -33,7 +33,9 @@ function prepareDayCandidates({ required, fixed, places, events, interests, orig
   for (const item of required) {
     if (item.type !== 'place') throw Error('Invalid required stop');
     const source = places.find(place => place.url === item.url);
-    const stop = itineraryStop({ ...item, ...(source && { hours: source.hours, names: source.names }), required: true }, 'place');
+    const stop = itineraryStop({ ...item, ...(source && { hours: source.hours, names: source.names,
+      wikidata: source.wikidata, reference: source.reference ?? (source.wikidata === item.wikidata ? item.reference : undefined),
+      visitorInfo: source.visitorInfo ?? item.visitorInfo }), required: true }, 'place');
     if (ids.has(stop.id)) continue;
     if (item.duration !== null && item.duration !== undefined && (!Number.isInteger(item.duration) || item.duration < 1 || item.duration > 1440)) throw Error('Invalid required duration');
     stop.duration = item.duration ?? estimatedVisitMinutes(source?.category, pace);

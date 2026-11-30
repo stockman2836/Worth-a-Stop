@@ -4,6 +4,7 @@ import { territoryLabel } from './territory.mjs';
 import { referenceLink } from './place-reference-view.mjs';
 import { placeName, placeTranslationRequest, machinePlaceName } from './place-name.mjs';
 import { translateNames } from './name-translations.mjs';
+import { renderPlaceKnowledge } from './place-knowledge.mjs';
 
 export function placeList(language, text, getItinerary, onShow, initialPage, allPlaces = false, signal) {
   const element = document.createElement('ul'); element.className = 'places';
@@ -75,6 +76,8 @@ export function placeList(language, text, getItinerary, onShow, initialPage, all
       item.append(category, show, badge, info, link); element.append(item);
       const reference = referenceLink(place, text);
       if (reference) item.append(reference);
+      const knowledge = document.createElement('details'); renderPlaceKnowledge(knowledge, place, language);
+      if (!knowledge.hidden) item.append(knowledge);
       item.append(getItinerary().button(place, 'place'));
       if (place.territory) {
         const territory = document.createElement('a'); territory.className = 'place-territory';

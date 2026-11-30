@@ -5,6 +5,7 @@ import { normalizeInterests } from './travel-interests.mjs';
 import { paces } from './auto-plan.mjs';
 import { eventLocation } from './event-location.mjs';
 import { sourceBlocked } from './stop-verification.mjs';
+import { placeKnowledge } from './place-knowledge-data.mjs';
 
 export const localModelDefaults = { url: 'http://127.0.0.1:11435', model: 'qwen3:4b' };
 const periods = ['any', 'morning', 'afternoon', 'evening'];
@@ -82,10 +83,15 @@ export async function recommendCandidates(input, { config = localModelConfig(), 
     city: input.city.name.slice(0, 160), day: input.day, timeZone: input.city.timezone,
     startTime: input.startTime, endTime: input.endTime, language: input.language, interests: normalizeInterests(input.interests),
     maxStops: profile.stops, maxWalkingLegMinutes: profile.walk,
-    candidates: catalogue.map(({ stop, item, id }) => ({ id, type: stop.type, name: placeName(stop, input.language).slice(0, 96),
+    candidates: catalogue.map(({ stop, item, id }) => {
+      const description = placeKnowledge(stop, input.language).find(value => value.kind === 'description' && value.text.length <= 180);
+      return { id, type: stop.type, name: placeName(stop, input.language).slice(0, 96),
       category: String(item.category || stop.type).slice(0, 60), location: stop.location,
       distanceFromStartKm: distanceKm(origin, stop.location),
-      hours: stop.hours && stop.hours.length <= 100 ? stop.hours : null, start: stop.start, end: stop.end, status: Number.isInteger(item.status) ? item.status : null })),
+      hours: stop.hours && stop.hours.length <= 100 ? stop.hours : null, start: stop.start, end: stop.end, status: Number.isInteger(item.status) ? item.status : null,
+      ...(description && { description: { text: description.text, language: description.language, source: description.source } }),
+      ...(stop.visitorInfo && { fee: stop.visitorInfo.fee, reservation: stop.visitorInfo.reservation }) };
+    }),
   };
   const format = { type: 'object', additionalProperties: false, required: ['selections'], properties: {
     selections: { type: 'array', maxItems: profile.stops, items: { type: 'object', additionalProperties: false,

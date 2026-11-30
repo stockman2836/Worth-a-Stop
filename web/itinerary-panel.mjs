@@ -18,6 +18,7 @@ import { eventLocation } from './event-location.mjs';
 import { assess } from './stop-order.mjs';
 import { sourceBlocked } from './stop-verification.mjs';
 import { renderVisitTip } from './visit-tip.mjs';
+import { renderPlaceKnowledge } from './place-knowledge.mjs';
 
 const copy = {
   ru: { title: 'План дня', date: 'Дата плана', add: 'Добавить в план', empty: 'Добавьте места и события из подборки.',
@@ -224,6 +225,18 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
   element.append(title, label, startLabel, endLabel, emptyState, settings, timingStatus, windowStatus, list, history, status, undoSkip);
   let currentStops = [], hasHistory = false;
   let placeNames = new Map();
+  let placeKnowledge = new Map();
+  function knowledgeFor(stop) {
+    const live = placeKnowledge.get(stop.url);
+    if (!live) return stop;
+    const value = { ...stop };
+    if (live.wikidata && live.wikidata !== value.wikidata) { value.wikidata = live.wikidata; delete value.reference; }
+    if (live.reference && (!value.reference || live.reference.checkedAt >= value.reference.checkedAt)) value.reference = live.reference;
+    const confirmed = Math.max(stop.visitorInfo?.checkedAt ?? -1, stop.verification?.confirmedAt ?? -1);
+    if (live.visitorInfo && (live.visitorInfo.checkedAt !== null && live.visitorInfo.checkedAt >= confirmed ||
+        !stop.visitorInfo && confirmed < 0)) value.visitorInfo = live.visitorInfo;
+    return value;
+  }
   const nameLinks = new Map();
   const nameFor = stop => placeName(stop.type === 'event' ? stop : { ...stop, names: { ...stop.names, ...placeNames.get(stop.url) } }, language);
   let routeLegs = [];
@@ -450,6 +463,8 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       const walk = document.createElement('p'); walk.className = 'stop-walk';
       const visit = document.createElement('p'); visit.className = 'stop-visit';
       const tip = document.createElement('p'); tip.className = 'visit-tip'; tip.hidden = true;
+      const knowledge = document.createElement('details');
+      renderPlaceKnowledge(knowledge, knowledgeFor(stop), language);
       item.append(walk, visit, timing, tip);
       const quickActions = document.createElement('div'); quickActions.className = 'stop-quick-actions';
       const go = button(walkText.go, () => selectStop(stop.id, true)); go.className = 'go-to-stop'; go.disabled = !stop.location;
@@ -529,7 +544,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       iconLabel(remove, 'trash-2', text.remove);
       actions.append(up, down, remove);
       editor.append(actions);
-      item.append(editor);
+      item.append(editor, knowledge);
       list.append(item);
     }
     status.textContent = [feedback, result.saved ? text.saved : text.temporary].filter(Boolean).join(' ');
@@ -603,6 +618,10 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       return true;
     },
     setPlaceNames(places) {
+      placeKnowledge = new Map(places.map(place => [place.url, {
+        ...(/^Q[1-9]\d*$/.test(place.wikidata) && { wikidata: place.wikidata }),
+        ...(place.reference && { wikidata: place.wikidata, reference: place.reference }), ...(place.visitorInfo && { visitorInfo: place.visitorInfo }),
+      }]));
       placeNames = new Map(places.map(place => [place.url, Object.fromEntries(Object.entries(place.names ?? {})
         .filter(([, value]) => typeof value === 'string' && value.trim()))]));
       for (const { link, stop, title } of nameLinks.values()) {
@@ -610,6 +629,10 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
         if (title) { title.textContent = nameFor(stop); link.setAttribute('aria-label', `${walkText.source}: ${nameFor(stop)}`); }
       }
       walking.setNameResolver(nameFor);
+      for (const item of list.children) {
+        const stop = currentStops.find(stop => stop.id === item.dataset.stopId);
+        if (stop) renderPlaceKnowledge(item.querySelector('.place-knowledge'), knowledgeFor(stop), language);
+      }
     },
     onChange(listener) { listeners.add(listener); },
     previewRefresh(stops) {

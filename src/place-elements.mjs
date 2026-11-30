@@ -55,7 +55,8 @@ export async function placeElements(city, boundary, { signal, fetchResponse = fe
     const query = `${area}${spatial}(${filters.join('')})${membership}${output}`;
     const key = 'tile-v3/' + boundary?.relation + '/' + query;
     const saved = tiled ? await queryCache?.get(key).catch(() => undefined) : undefined;
-    if (saved?.expires > Date.now() && Array.isArray(saved.value)) return saved.value;
+    if (saved?.expires > Date.now() && Array.isArray(saved.value)) return saved.value.map(element => ({ ...element,
+      sourceReadAt: element.sourceReadAt ?? Math.max(0, saved.expires - 3600000) }));
     const subdivide = tiled ? Math.max(box.maxlat - box.minlat, box.maxlon - box.minlon) > .025 : Boolean(boundary && spatialBox);
     if (saved?.expires > Date.now() && saved.split && subdivide) {
       throw Object.assign(Error('Place query needs smaller tiles'), { code: 'PLACE_QUERY_TOO_LARGE' });
@@ -76,6 +77,8 @@ export async function placeElements(city, boundary, { signal, fetchResponse = fe
     const shapes = new Map(result.filter(element => element.geometry || element.members?.some(member => member.geometry))
       .map(element => [keyOf(element), element]));
     result = result.filter(element => !shapes.has(keyOf(element)) || shapes.get(keyOf(element)) === element);
+    const sourceReadAt = Date.now();
+    result = result.map(element => ({ ...element, sourceReadAt }));
     if (tiled) await queryCache?.set(key, { expires: Date.now() + 3600000, value: result }).catch(() => {});
     return result;
   }

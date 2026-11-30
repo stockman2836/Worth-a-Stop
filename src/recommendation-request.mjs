@@ -3,6 +3,8 @@ import { placeName } from './place-name.mjs';
 import { localInstant } from './opening-hours.mjs';
 import { itineraryStop } from './itinerary.mjs';
 import { paces } from './auto-plan.mjs';
+import { validPlaceReference } from './place-reference.mjs';
+import { validVisitorInfo } from './place-knowledge-data.mjs';
 
 export function recommendationRequest(city, context, candidates, { language, pace, interests }) {
   const chosen = shortlistPlaces(candidates.places, interests, context.origin), urls = new Set(chosen.map(item => item.url));
@@ -16,7 +18,12 @@ export function recommendationRequest(city, context, candidates, { language, pac
   const record = item => ({ title: placeName(item, language).slice(0, 160), url: item.url, category: String(item.category || '').slice(0, 60),
     ...(item.location ? { location: item.location } : { latitude: item.latitude, longitude: item.longitude }),
     hours: typeof item.hours === 'string' ? item.hours.slice(0, 2000) : null,
-    start: item.start ?? null, end: item.end ?? null, status: item.status ?? null, ...(item.verification && { verification: item.verification }) });
+    start: item.start ?? null, end: item.end ?? null, status: item.status ?? null, ...(item.verification && { verification: item.verification }),
+    ...(validPlaceReference(item.reference, item.wikidata) && { wikidata: item.wikidata, reference: {
+      url: item.reference.url, wikipediaLanguages: item.reference.wikipediaLanguages, checkedAt: item.reference.checkedAt,
+      ...(item.reference.descriptions && { descriptions: item.reference.descriptions }),
+    } }),
+    ...(validVisitorInfo(item.visitorInfo, item.url) && { visitorInfo: item.visitorInfo }) });
   return { city: { id: city.id, name: city.name, timezone: city.timezone, latitude: city.latitude, longitude: city.longitude },
     day: context.day, startTime: context.startTime, endTime: context.endTime, origin: context.origin,
     language, pace, interests: normalizeInterests(interests), places: chosen.map(record), events: events.map(record) };
@@ -32,7 +39,9 @@ export function validRecommendationRequest(input) {
   try {
     for (const [items, type] of [[input.places, 'place'], [input.events, 'event']]) for (const item of items) {
       if (typeof item.title !== 'string' || item.title.length > 160 || typeof item.url !== 'string' || item.url.length > 2048 ||
-          item.hours !== null && (typeof item.hours !== 'string' || item.hours.length > 2000)) return false;
+          item.hours !== null && (typeof item.hours !== 'string' || item.hours.length > 2000) ||
+          item.reference !== undefined && !validPlaceReference(item.reference, item.wikidata) ||
+          item.visitorInfo !== undefined && !validVisitorInfo(item.visitorInfo, item.url)) return false;
       itineraryStop(item, type);
     }
     return true;

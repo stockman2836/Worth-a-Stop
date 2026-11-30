@@ -645,6 +645,12 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 #results .remaining-day .replan-remaining, #results .remaining-day .apply-remaining { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .city-workspace .visit-tip, .auto-plan-preview .visit-tip { padding: .65rem .8rem; border-radius: .6rem; border-left: 3px solid var(--warm); background: var(--warning-bg); color: var(--secondary); font-size: .875rem; line-height: 1.6; }
 .visit-tip a { color: inherit; text-underline-offset: .15rem; }
+#results .place-knowledge > summary { padding: .65rem 0; color: var(--secondary); font-size: .875rem; }
+.place-knowledge .place-knowledge-fact { font-size: .875rem; line-height: 1.6; margin: .5rem 0; }
+.place-knowledge .place-knowledge-date { color: var(--muted); font-size: .8125rem; line-height: 1.5; }
+.place-knowledge a { text-underline-offset: .15rem; }
+.place-knowledge { min-width: 0; overflow-wrap: anywhere; }
+.auto-plan-stops .place-knowledge { grid-column: 2; }
 @media (max-width: 780px) {
   .trip-form .auto-plan-controls { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .quick-plan-exact-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }

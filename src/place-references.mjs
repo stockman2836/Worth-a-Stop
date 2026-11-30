@@ -26,7 +26,7 @@ export async function enrichPlaceReferences(result, { signal, fetchResponse = fe
   let next = 0;
   async function worker() {
     while (next < batches.length && !taskSignal.aborted) {
-      const batch = batches[next++], key = 'place-references-v2/' + batch.join('|');
+      const batch = batches[next++], key = 'place-references-v3/' + batch.join('|');
       try {
         const saved = await queryCache?.get(key).catch(() => undefined);
         let values = saved?.expires > now() && Array.isArray(saved.value) && saved.value.length > 0 && saved.value.length <= batch.length &&
@@ -35,7 +35,7 @@ export async function enrichPlaceReferences(result, { signal, fetchResponse = fe
         if (!values) {
           taskSignal.throwIfAborted();
           const url = new URL('https://www.wikidata.org/w/api.php');
-          url.search = new URLSearchParams({ action: 'wbgetentities', ids: batch.join('|'), props: 'sitelinks|labels', languages: 'ru|en', format: 'json' });
+          url.search = new URLSearchParams({ action: 'wbgetentities', ids: batch.join('|'), props: 'sitelinks|labels|descriptions', languages: 'ru|en', format: 'json' });
           const response = await fetchResponse(url, { signal: taskSignal,
             headers: { 'User-Agent': 'Worth-a-Stop/0.1 (travel place references)' } });
           if (!response.ok) throw Error('Wikidata unavailable');
@@ -46,11 +46,16 @@ export async function enrichPlaceReferences(result, { signal, fetchResponse = fe
             if (entity?.id !== id || entity.missing !== undefined) return [];
             try {
               const names = {};
+              const descriptions = {};
               for (const language of ['ru', 'en']) {
                 const label = entity.labels?.[language];
                 if (label?.language === language && typeof label.value === 'string' && label.value.trim() && label.value.length <= 500 && label.value !== id) names[language] = label.value.trim();
+                const description = entity.descriptions?.[language];
+                if (description?.language === language && typeof description.value === 'string' && description.value.trim() &&
+                    description.value.length <= 500 && !/[\u0000-\u001f\u007f]/.test(description.value)) descriptions[language] = description.value.trim();
               }
-              return [[id, { url: `https://www.wikidata.org/wiki/${id}`, wikipediaLanguages: wikipediaLanguages(entity.sitelinks), checkedAt: now(), ...(Object.keys(names).length && { names }) }]];
+              return [[id, { url: `https://www.wikidata.org/wiki/${id}`, wikipediaLanguages: wikipediaLanguages(entity.sitelinks), checkedAt: now(),
+                ...(Object.keys(names).length && { names }), ...(Object.keys(descriptions).length && { descriptions }) }]];
             } catch { return []; }
           });
           taskSignal.throwIfAborted();

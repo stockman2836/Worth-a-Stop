@@ -4,6 +4,7 @@ import { publishedEvents } from './official-events.mjs';
 import { overpassQuery } from './overpass.mjs';
 import { localInstant } from './opening-hours.mjs';
 import { validSourceUrl } from './stop-verification.mjs';
+import { visitorInfoFromTags } from './place-knowledge-data.mjs';
 
 const osm = /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/([1-9]\d{0,15})$/;
 export function validRefreshRequest(value) {
@@ -75,8 +76,10 @@ export function createStopRefresh({ query = overpassQuery, readPage = page, now 
         const byId = new Map(elements.map(element => [`https://www.openstreetmap.org/${element.type}/${element.id}`, element]));
         for (const url of missing.keys()) {
           const element = byId.get(url), tags = element?.tags;
+          const checkedAt = now();
           const value = !element ? { state: 'not-found', checkedAt: now() } : !tags || typeof tags !== 'object' ? { state: 'unavailable', checkedAt: now() } :
-            { state: 'checked', checkedAt: now(), hours: typeof tags.opening_hours === 'string' && tags.opening_hours.length <= 2000 ? tags.opening_hours : null,
+            { state: 'checked', checkedAt, hours: typeof tags.opening_hours === 'string' && tags.opening_hours.length <= 2000 ? tags.opening_hours : null,
+              visitorInfo: visitorInfoFromTags(tags, url, checkedAt),
               availability: ['no', 'private'].includes(tags.access) || tags.disused === 'yes' || tags.abandoned === 'yes' || tags['disused:amenity'] || tags['abandoned:amenity'] ? 'closed' : 'available' };
           save(url, value, value.state === 'checked' ? 300000 : 60000);
         }

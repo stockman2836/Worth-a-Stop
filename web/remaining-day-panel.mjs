@@ -6,6 +6,7 @@ import { withTripEndpoints } from './return-trip.mjs';
 import { iconLabel } from './icons.mjs';
 import { remainingAlternativesPanel } from './remaining-alternatives-panel.mjs';
 import { renderVisitTip } from './visit-tip.mjs';
+import { renderPlaceKnowledge } from './place-knowledge.mjs';
 
 const copy = {
   ru: { title: 'Планы изменились? Пересобрать остаток дня', time: 'Продолжить с (местное время)', now: 'Сейчас', pick: 'Где я сейчас — выбрать на карте',
@@ -200,6 +201,8 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
       const tip = document.createElement('p');
       renderVisitTip(tip, entry.stop, entry, { day, timeZone: city.timezone, language, hours: entry.hours });
       item.append(when, link, detail); if (!tip.hidden) item.append(tip); list.append(item);
+      const knowledge = document.createElement('details'); renderPlaceKnowledge(knowledge, entry.stop, language);
+      if (!knowledge.hidden) item.append(knowledge);
     }
     if (result.removed.length) {
       const heading = document.createElement('h4'); heading.textContent = text.removed;

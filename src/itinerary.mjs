@@ -5,6 +5,8 @@ import { validTerritory } from './territory.mjs';
 import { plannedPause, pauseVenue } from './planned-pause.mjs';
 import { verification } from './stop-verification.mjs';
 import { visitPeriods } from './visit-preferences.mjs';
+import { validPlaceReference } from './place-reference.mjs';
+import { validVisitorInfo } from './place-knowledge-data.mjs';
 
 export function itineraryStop(item, type) {
   if (type === 'pause') return { ...plannedPause({ kind: item.pauseKind, start: item.start, end: item.end, duration: item.duration, key: item.pauseKey }, item.location, pauseVenue(item)),
@@ -22,6 +24,15 @@ export function itineraryStop(item, type) {
     names: item.names || {}, venue: item.venue || null, start, end, duration: null,
     hours: type === 'place' && typeof item.hours === 'string' ? item.hours : null, ...(location && { location }),
     ...(type === 'place' && item.required === true && { required: true }),
+    ...(type === 'place' && /^Q[1-9]\d*$/.test(item.wikidata) && { wikidata: item.wikidata }),
+    ...(type === 'place' && validPlaceReference(item.reference, item.wikidata) && {
+      reference: { url: item.reference.url, wikipediaLanguages: item.reference.wikipediaLanguages, checkedAt: item.reference.checkedAt,
+        ...(item.reference.names && { names: { ...item.reference.names } }), ...(item.reference.descriptions && { descriptions: { ...item.reference.descriptions } }) },
+    }),
+    ...(type === 'place' && validVisitorInfo(item.visitorInfo, url.href) && { visitorInfo: {
+      source: url.href, checkedAt: item.visitorInfo.checkedAt, ...(item.visitorInfo.fee && { fee: item.visitorInfo.fee }),
+      ...(item.visitorInfo.reservation && { reservation: item.visitorInfo.reservation }),
+    } }),
     ...(type === 'place' && visitPeriods.includes(item.visitPreference?.period) && {
       visitPreference: { period: item.visitPreference.period, category: typeof item.visitPreference.category === 'string' ? item.visitPreference.category.slice(0, 60) : '' },
     }),
@@ -80,7 +91,8 @@ export function itineraryStore(cityId, storage) {
               next.hours !== null && (typeof next.hours !== 'string' || next.hours.length > 2000) ||
               stop.type === 'event' && Number.isFinite(stop.start) && !Number.isFinite(next.start)) throw Error('Invalid refreshed data');
           const valid = itineraryStop({ ...stop, hours: next.hours, start: next.start, end: next.end,
-            verification: next.verification, ...(pauseVenue(stop) && { [stop.pauseKind === 'rest' ? 'restVenue' : 'mealVenue']: { ...pauseVenue(stop), hours: next.hours } }) }, stop.type);
+            verification: next.verification, visitorInfo: next.visitorInfo,
+            ...(pauseVenue(stop) && { [stop.pauseKind === 'rest' ? 'restVenue' : 'mealVenue']: { ...pauseVenue(stop), hours: next.hours } }) }, stop.type);
           return { ...valid, duration: stop.duration };
         });
         if (new Set(stops.map(stop => stop.id)).size !== stops.length) throw Error('Duplicate refreshed stops');
@@ -108,7 +120,9 @@ export function itineraryStore(cityId, storage) {
     add(day, stop) {
       return change(day, stops => stops.some(s => s.id === stop.id)
         ? stops.map(existing => existing.id === stop.id ? { ...existing,
-          ...(stop.location && { location: stop.location }), ...(stop.territory && { territory: stop.territory }), hours: stop.hours } : existing)
+          ...(stop.location && { location: stop.location }), ...(stop.territory && { territory: stop.territory }), hours: stop.hours,
+          ...(stop.wikidata && { wikidata: stop.wikidata, reference: stop.reference ?? (stop.wikidata === existing.wikidata ? existing.reference : undefined) }),
+          ...(stop.visitorInfo && { visitorInfo: stop.visitorInfo }) } : existing)
         : [...stops, stop]);
     },
     remove(day, id) { return change(day, stops => stops.filter(stop => stop.id !== id)); },

@@ -14,6 +14,8 @@ import { createRecommendationService } from '../src/recommendation-service.mjs';
 import { validRecommendationRequest } from '../src/recommendation-request.mjs';
 
 const assets = new Map([
+  ['/place-knowledge.mjs', ['../web/place-knowledge.mjs', 'text/javascript']],
+  ['/place-knowledge-data.mjs', ['../src/place-knowledge-data.mjs', 'text/javascript']],
   ['/visit-tip.mjs', ['../web/visit-tip.mjs', 'text/javascript']],
   ['/visit-preferences.mjs', ['../src/visit-preferences.mjs', 'text/javascript']],
   ['/planning-recommendations.mjs', ['../web/planning-recommendations.mjs', 'text/javascript']],

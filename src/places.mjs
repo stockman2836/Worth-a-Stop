@@ -7,6 +7,7 @@ import { cityEnclaves } from './city-enclaves.mjs';
 import { initialCityBounds } from './place-preview.mjs';
 import { placePoint } from './place-point.mjs';
 import { settlementSearchArea } from './search-area.mjs';
+import { visitorInfoFromTags } from './place-knowledge-data.mjs';
 
 function importance(tags, translations) {
   const landmark = categories.building.includes(tags.building) || tags.tourism === 'attraction' || categories.historic.includes(tags.historic);
@@ -135,7 +136,7 @@ export async function nearbyPlaces(city, { signal, fetchResponse = fetch, scope 
 
   function present(elements, incomplete) {
     const places = [];
-    for (const { type, id, lat, lon, center, geometry, members, territory, tags = {} } of elements) {
+    for (const { type, id, lat, lon, center, geometry, members, territory, sourceReadAt, tags = {} } of elements) {
       const point = placePoint({ type, center, lat, lon, geometry, members, tags });
       if (!point || !validPoint(point.lat, point.lon) || !['node', 'way', 'relation'].includes(type) || !Number.isSafeInteger(id)) continue;
       if (!territory && inside && !inside(point) && !geometry?.some(inside) && !members?.some(member => inside(member) || member.geometry?.some(inside))) continue;
@@ -150,12 +151,14 @@ export async function nearbyPlaces(city, { signal, fetchResponse = fetch, scope 
       ))) continue;
       const km = distance(latitude, longitude, point.lat, point.lon);
       if (!boundary && km > 2) continue;
+      const url = `https://www.openstreetmap.org/${type}/${id}`;
+      const visitorInfo = visitorInfoFromTags(tags, url, sourceReadAt ?? null);
       places.push({ latitude: point.lat, longitude: point.lon, name, names: { ru: tags['name:ru'], en: tags['name:en'] }, category: tags[key], km, hours: tags.opening_hours,
         rank: importance(tags, signals.languages),
         signals,
         identity: tags.wikidata, ...(/^Q[1-9]\d*$/.test(tags.wikidata) && { wikidata: tags.wikidata }),
         ...(validTerritory(territory) && { territory }),
-        url: `https://www.openstreetmap.org/${type}/${id}` });
+        ...(visitorInfo && { visitorInfo }), url });
     }
     places.sort((a, b) => b.rank - a.rank || Number(Boolean(b.territory)) - Number(Boolean(a.territory)) || a.km - b.km);
     const unique = [];

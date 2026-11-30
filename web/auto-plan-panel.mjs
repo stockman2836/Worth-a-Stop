@@ -11,6 +11,7 @@ import { mealOptionsPanel } from './meal-options-panel.mjs';
 import { unvisitedCandidates, unfinishedPause } from './remaining-day.mjs';
 import { planningRecommendations } from './planning-recommendations.mjs';
 import { renderVisitTip } from './visit-tip.mjs';
+import { renderPlaceKnowledge } from './place-knowledge.mjs';
 
 const copy = {
   ru: { pace: 'Темп прогулки', paces: { relaxed: 'Спокойный', balanced: 'Обычный', active: 'Насыщенный' },
@@ -277,6 +278,8 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
           const hint = document.createElement('p');
           renderVisitTip(hint, entry.stop, entry, { day: context.day, timeZone: city.timezone, language, hours: entry.hours });
           if (!hint.hidden) item.append(hint);
+          const knowledge = document.createElement('details'); renderPlaceKnowledge(knowledge, entry.stop, language);
+          if (!knowledge.hidden) item.append(knowledge);
         }
         if (result.returnTrip) {
           const item = document.createElement('li'); item.className = 'auto-plan-return';

@@ -60,12 +60,15 @@ test('subdivides expensive tiles and reuses successful tile responses on the nex
     if (url.hostname === 'download.geofabrik.de') return new Response(null, { status: 503 });
     const query = data(url, options); queries.push(query);
     if (query.includes('(0,0,0.1,0.1)')) return Response.json({ elements: [], remark: 'Query timed out' });
-    return Response.json({ elements: [element(1, .01, .01)] });
+    const tagged = element(1, .01, .01); tagged.tags.fee = 'yes';
+    return Response.json({ elements: [tagged] });
   };
   const options = { scope: 'city', queryCache, resolveBoundary: async () => onePart, fetchResponse };
   const first = await nearbyPlaces(city, options);
   assert.equal(first.places.length, 1); assert.equal(queries.length, 5);
   assert.equal(entries.size, 5);
+  assert.equal(first.places[0].visitorInfo.fee, 'yes');
+  assert(Number.isFinite(first.places[0].visitorInfo.checkedAt));
   assert.deepEqual(await nearbyPlaces(city, options), first);
   assert.equal(queries.length, 5);
 });

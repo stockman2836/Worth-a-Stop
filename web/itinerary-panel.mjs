@@ -111,6 +111,7 @@ const copy = {
 
 export function itineraryPanel(city, language, timeline, storage, signal, onExplore, initialStopId) {
   const listeners = new Set();
+  const planListeners = new Set();
   const selectionListeners = new Set();
   let skipped;
   function changed() {
@@ -635,6 +636,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       }
     },
     onChange(listener) { listeners.add(listener); },
+    onPlanApplied(listener) { planListeners.add(listener); },
     previewRefresh(stops) {
       const route = routeStops(stops), old = routeStops(store.read(activeDay).stops);
       const legs = routeLegs.map((leg, i) => leg.from.id === old[i]?.id && leg.to.id === old[i + 1]?.id && route[i] && route[i + 1]
@@ -649,6 +651,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       if (JSON.stringify(context()) !== JSON.stringify(expected) || readTime('start') !== startInput.value ||
           readTime('end') !== endInput.value) throw Error('Plan changed');
       render(store.replaceAll(activeDay, stops, expected.stops));
+      for (const listener of planListeners) listener();
     },
     applyRemaining(plan, expected) {
       if (JSON.stringify(context()) !== JSON.stringify(expected) || readTime('start') !== startInput.value ||
@@ -664,6 +667,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       startInput.value = resume.time;
       const timeSaved = persistTime('start', resume.time);
       render({ ...result, saved: result.saved && returnSaved && originSaved && timeSaved });
+      for (const listener of planListeners) listener();
     },
     button(item, type) {
       const add = button(text.add, () => {

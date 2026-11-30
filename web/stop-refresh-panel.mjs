@@ -34,6 +34,11 @@ const copy = {
 export function stopRefreshPanel(city, language, itinerary, signal) {
   const text = copy[language], element = document.createElement('details'); element.className = 'stop-refresh';
   const summary = document.createElement('summary'); summary.textContent = text.title;
+  element.id = `stop-source-review-${city.id}-${language}`;
+  const background = document.createElement('div'); background.className = 'background-source-check'; background.hidden = true;
+  const backgroundStatus = document.createElement('p'); backgroundStatus.setAttribute('role', 'status');
+  const backgroundAction = document.createElement('button'); backgroundAction.type = 'button'; backgroundAction.setAttribute('aria-controls', element.id);
+  background.append(backgroundStatus, backgroundAction);
   const hint = document.createElement('p'); hint.textContent = text.hint;
   const run = document.createElement('button'); run.type = 'button'; run.className = 'check-stop-sources'; iconLabel(run, 'undo-2', text.check);
   const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = text.cancel; cancel.hidden = true;
@@ -43,20 +48,29 @@ export function stopRefreshPanel(city, language, itinerary, signal) {
   const apply = document.createElement('button'); apply.type = 'button'; apply.className = 'apply-stop-refresh'; apply.textContent = text.apply; apply.hidden = true;
   element.append(summary, hint, run, cancel, status, impact, list, apply);
   const format = new Intl.DateTimeFormat(language, { timeZone: city.timezone || 'UTC', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  let active, expected, result, signature, timer;
+  let active, expected, result, signature, timer, inBackground = false;
   const fingerprint = () => JSON.stringify(itinerary.context());
-  function clear() { active?.abort(); active = expected = result = signature = undefined; clearTimeout(timer); list.replaceChildren(); impact.textContent = ''; apply.hidden = true; run.disabled = false; cancel.hidden = true; status.removeAttribute('aria-busy'); }
+  function clear() { active?.abort(); active = expected = result = signature = undefined; clearTimeout(timer); list.replaceChildren(); impact.textContent = ''; apply.hidden = true; run.disabled = false; cancel.hidden = true; status.removeAttribute('aria-busy'); background.hidden = true; inBackground = false; }
   function refresh() {
     element.hidden = !itinerary.context().stops.some(stop => !stop.completed && (stop.type !== 'pause' || pauseVenue(stop)));
     if (signature && signature !== fingerprint()) { clear(); status.textContent = text.changed; }
   }
-  run.addEventListener('click', async () => {
-    clear(); if (!city.timezone) { status.textContent = text.zone; return; }
+  async function checkSources(automatically = false) {
+    clear(); if (signal.aborted) return;
+    if (!city.timezone) { status.textContent = text.zone; return; }
+    if (automatically && !itinerary.context().stops.some(stop => stop.type === 'place' && !stop.completed)) return;
+    inBackground = automatically;
+    if (automatically) {
+      background.hidden = false;
+      backgroundStatus.textContent = language === 'ru' ? 'План готов. Проверяем сайты и данные выбранных мест…' : 'Your plan is ready. Checking websites and data for its places…';
+      backgroundAction.textContent = text.cancel;
+    }
     expected = itinerary.context(); signature = fingerprint();
     const controller = new AbortController(); active = controller;
     run.disabled = true; cancel.hidden = false; status.textContent = text.checking; status.setAttribute('aria-busy', 'true');
     try {
-      const checked = await refreshSelectedStops(expected.stops, city.timezone, { signal: AbortSignal.any([signal, controller.signal, AbortSignal.timeout(60000)]) });
+      const checked = await refreshSelectedStops(expected.stops, city.timezone, { placesOnly: automatically,
+        signal: AbortSignal.any([signal, controller.signal, AbortSignal.timeout(60000)]) });
       if (active !== controller || signal.aborted) return;
       if (fingerprint() !== signature) { refresh(); return; }
       result = checked;
@@ -97,10 +111,26 @@ export function stopRefreshPanel(city, language, itinerary, signal) {
         result.duplicate && text.duplicate].filter(Boolean).join(' ');
       apply.hidden = !result.rows.length || result.duplicate;
       status.textContent = text.ready;
+      if (automatically) {
+        const unavailable = result.rows.some(row => row.state !== 'checked' || ['unavailable', 'incomplete'].includes(row.officialState));
+        backgroundStatus.textContent = language === 'ru' ?
+          (unavailable ? 'Проверка мест завершена частично. Сохранённый план не изменён.' : 'Данные мест проверены. Посмотри результат перед сохранением изменений.') :
+          (unavailable ? 'Place checks are incomplete. Your saved plan is unchanged.' : 'Place data checked. Review the results before saving changes.');
+        backgroundAction.textContent = language === 'ru' ? 'Посмотреть сведения' : 'Review information';
+      }
       if (result.rows.some(row => row.state === 'unavailable')) { status.textContent += ' ' + text.cooldown; timer = setTimeout(() => { if (!signal.aborted) run.disabled = false; }, 60000); }
       else run.disabled = false;
-    } catch { if (active === controller && !signal.aborted) status.textContent = text.error; }
+    } catch { if (active === controller && !signal.aborted) {
+      status.textContent = text.error;
+      if (automatically) { backgroundStatus.textContent = text.error; backgroundAction.textContent = language === 'ru' ? 'Открыть проверку' : 'Open source checks'; }
+    } }
     finally { if (active === controller) { active = undefined; cancel.hidden = true; status.removeAttribute('aria-busy'); if (!result) run.disabled = false; } }
+  }
+  run.addEventListener('click', () => { void checkSources(); });
+  backgroundAction.addEventListener('click', () => {
+    if (active && inBackground) { clear(); status.textContent = text.cancelled; return; }
+    for (let parent = element; parent; parent = parent.parentElement) if (parent.tagName === 'DETAILS') parent.open = true;
+    summary.focus(); element.scrollIntoView({ block: 'nearest', behavior: 'auto' });
   });
   cancel.addEventListener('click', () => { clear(); status.textContent = text.cancelled; });
   apply.addEventListener('click', () => {
@@ -109,5 +139,6 @@ export function stopRefreshPanel(city, language, itinerary, signal) {
     catch { clear(); status.textContent = text.changed; }
   });
   itinerary.onChange(refresh); signal.addEventListener('abort', clear, { once: true }); refresh();
-  return { element };
+  itinerary.onPlanApplied?.(() => { void checkSources(true); });
+  return { element, background };
 }

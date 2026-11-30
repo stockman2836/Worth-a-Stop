@@ -4,8 +4,8 @@ import { pauseVenue } from './planned-pause.mjs';
 import { validVisitorInfo } from './place-knowledge-data.mjs';
 import { validOfficialVisitorInfo } from './official-visitor-data.mjs';
 
-export async function refreshSelectedStops(stops, timeZone, { signal, fetchResponse = fetch, now = Date.now } = {}) {
-  const selected = stops.flatMap((stop, index) => stop.completed || stop.type === 'pause' && !pauseVenue(stop) ? [] :
+export async function refreshSelectedStops(stops, timeZone, { signal, fetchResponse = fetch, now = Date.now, placesOnly = false } = {}) {
+  const selected = stops.flatMap((stop, index) => stop.completed || placesOnly && stop.type !== 'place' || stop.type === 'pause' && !pauseVenue(stop) ? [] :
     [{ key: String(index), type: stop.type === 'event' ? 'event' : 'osm', url: pauseVenue(stop)?.url ?? stop.url,
       ...(stop.type === 'event' && { start: stop.start }) }]);
   const checks = new Map();

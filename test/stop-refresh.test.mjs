@@ -20,6 +20,19 @@ const place = (id = 1) => ({ ...itineraryStop({ name: 'Place ' + id, hours: '24/
 const savedEvent = () => itineraryStop({ title: 'Concert', url, start: at('12:00'), end: at('13:00'), location: { latitude: 47.5, longitude: 19 } }, 'event');
 const api = server => async (_url, options) => Response.json(await server(JSON.parse(options.body)));
 
+test('background place checks skip events, break venues and completed history while preserving request indices', async () => {
+  const stops = [savedEvent(), place(), { ...place(2), completed: true }, plannedPause({ kind: 'meal', start: at('13:00'), end: at('14:00'), duration: 30 },
+    { latitude: 47.5, longitude: 19 }, { name: 'Cafe', names: {}, category: 'cafe', latitude: 47.5, longitude: 19, hours: '24/7', url: osm('3', 3).url })];
+  let items;
+  const checked = await refreshSelectedStops(stops, zone, { placesOnly: true, fetchResponse: async (_url, options) => {
+    items = JSON.parse(options.body).items;
+    return Response.json({ checks: items.map(item => ({ key: item.key, url: item.url, checkedAt: stamp, state: 'checked', availability: 'available', hours: '10:00-18:00' })) });
+  } });
+  assert.deepEqual(items.map(item => [item.key, item.type]), [['1', 'osm']]);
+  assert.equal(checked.stops[0], stops[0]);assert.equal(checked.stops[2], stops[2]);assert.equal(checked.stops[3], stops[3]);
+  assert.equal(checked.stops[1].hours, '10:00-18:00');assert.equal(stops[1].hours, '24/7');
+});
+
 test('fetches exact OSM IDs once per batch and retains the actual source check time in cache', async () => {
   let calls = 0, now = stamp, queryText;
   const server = createStopRefresh({ now: () => now, query: async query => { calls++; queryText = query; return [{ type: 'node', id: 1, tags: { opening_hours: '10:00-18:00' } }]; } });

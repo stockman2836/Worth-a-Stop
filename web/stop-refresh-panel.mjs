@@ -70,7 +70,8 @@ export function stopRefreshPanel(city, language, itinerary, signal) {
         data.textContent = old.type === 'event' ? `${text.time}: ${session(old)} → ${session(next)}` : `${text.hours}: ${old.hours || text.missingHours} → ${next.hours || text.missingHours}`;
         const time = document.createElement('p'); time.textContent = next.verification.confirmedAt === null ? '' : text.checked + ': ' + format.format(next.verification.confirmedAt);
         item.append(link, state, data, time); list.append(item);
-        if (old.visitorInfo?.fee !== next.visitorInfo?.fee || old.visitorInfo?.reservation !== next.visitorInfo?.reservation) {
+        if (old.visitorInfo?.fee !== next.visitorInfo?.fee || old.visitorInfo?.reservation !== next.visitorInfo?.reservation ||
+            JSON.stringify(old.officialInfo) !== JSON.stringify(next.officialInfo)) {
           for (const [stop, caption] of [[old, language === 'ru' ? 'Было' : 'Before'], [next, language === 'ru' ? 'Стало' : 'After']]) {
             const title = document.createElement('p'); title.textContent = caption;
             const knowledge = document.createElement('details'); renderPlaceKnowledge(knowledge, { ...stop, reference: undefined }, language);
@@ -78,6 +79,12 @@ export function stopRefreshPanel(city, language, itinerary, signal) {
             if (knowledge.hidden) title.textContent += language === 'ru' ? ': сведения не указаны' : ': not specified';
             item.append(title, knowledge);
           }
+        }
+        if (['unavailable', 'incomplete'].includes(row.officialState)) {
+          const note = document.createElement('p');
+          note.textContent = language === 'ru' ? 'Сайт места прочитан не полностью. Прежние сведения не удаляются из-за недоступности страницы.' :
+            'The place website could not be fully read. Page failures do not remove earlier information.';
+          item.append(note);
         }
       }
       const assessment = itinerary.previewRefresh(result.stops);

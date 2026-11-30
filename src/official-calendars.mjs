@@ -14,18 +14,24 @@ function website(value) {
 }
 
 // Resolve each redirect independently and connect to the vetted address.
-export async function page(url, redirects = 0) {
+export async function page(url, redirects = 0, { signal } = {}) {
+  signal?.throwIfAborted();
   if (!url || redirects > 4 || !/^[a-z\d.-]+\.[a-z]{2,}$/i.test(url.hostname)) throw Error('Invalid portal URL');
-  const { address, family } = await lookup(url.hostname);
+  let onAbort;
+  const aborted = signal && new Promise((_, reject) => { onAbort = () => reject(signal.reason); signal.addEventListener('abort', onAbort, { once: true }); });
+  let address, family;
+  try { ({ address, family } = await (aborted ? Promise.race([lookup(url.hostname), aborted]) : lookup(url.hostname))); }
+  finally { if (onAbort) signal.removeEventListener('abort', onAbort); }
+  signal?.throwIfAborted();
   if (ipaddr.process(address).range() !== 'unicast') throw Error('Invalid portal address');
   const response = await new Promise((resolve, reject) => {
     https.get(url, { agent: false, family, autoSelectFamily: false, headers: { 'User-Agent': 'Worth-a-Stop/0.1 (travel calendar discovery)' },
       lookup: (_host, _opts, cb) => cb(null, address, family),
-      signal: AbortSignal.timeout(8000) }, resolve).on('error', reject);
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000) }, resolve).on('error', reject);
   });
   if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
     response.destroy();
-    return page(website(new URL(response.headers.location, url).href), redirects + 1);
+    return page(website(new URL(response.headers.location, url).href), redirects + 1, { signal });
   }
   if (response.statusCode !== 200 || !response.headers['content-type']?.includes('html')) {
     response.destroy();

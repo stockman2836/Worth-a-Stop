@@ -5,6 +5,8 @@ import { overpassQuery } from './overpass.mjs';
 import { localInstant } from './opening-hours.mjs';
 import { validSourceUrl } from './stop-verification.mjs';
 import { visitorInfoFromTags } from './place-knowledge-data.mjs';
+import { visitorWebsite } from './official-visitor-data.mjs';
+import { createOfficialVisitorReader } from './official-visitor.mjs';
 
 const osm = /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/([1-9]\d{0,15})$/;
 export function validRefreshRequest(value) {
@@ -55,6 +57,7 @@ function eventRecords(document, zone) {
 }
 
 export function createStopRefresh({ query = overpassQuery, readPage = page, now = Date.now } = {}) {
+  const readVisitor = createOfficialVisitorReader({ readPage, now });
   const cache = new Map();
   function save(key, value, ttl = 300000) { if (cache.size >= 200) cache.delete(cache.keys().next().value); cache.set(key, { value, expires: now() + ttl }); return value; }
   const cached = key => cache.get(key)?.expires > now() ? cache.get(key).value : undefined;
@@ -80,11 +83,30 @@ export function createStopRefresh({ query = overpassQuery, readPage = page, now 
           const value = !element ? { state: 'not-found', checkedAt: now() } : !tags || typeof tags !== 'object' ? { state: 'unavailable', checkedAt: now() } :
             { state: 'checked', checkedAt, hours: typeof tags.opening_hours === 'string' && tags.opening_hours.length <= 2000 ? tags.opening_hours : null,
               visitorInfo: visitorInfoFromTags(tags, url, checkedAt),
+              website: visitorWebsite(tags.website) || visitorWebsite(tags['contact:website']),
               availability: ['no', 'private'].includes(tags.access) || tags.disused === 'yes' || tags.abandoned === 'yes' || tags['disused:amenity'] || tags['abandoned:amenity'] ? 'closed' : 'available' };
           save(url, value, value.state === 'checked' ? 300000 : 60000);
         }
       } catch { signal?.throwIfAborted(); for (const url of missing.keys()) save(url, { state: 'unavailable', checkedAt: now() }, 60000); }
       for (const item of request.items.filter(item => item.type === 'osm' && missing.has(item.url))) results.set(item.key, cached(item.url));
+    }
+    // Only selected, freshly identified mapped objects supply website URLs.
+    // Website failure cannot invalidate a successful OSM hours check.
+    const websites = [...new Set([...results.values()].filter(value => value.state === 'checked' && value.website).map(value => value.website))];
+    const publications = new Map();
+    const visitorSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)]);
+    let nextWebsite = 0;
+    async function visitorWorker() {
+      while (nextWebsite < websites.length) {
+        const website = websites[nextWebsite++];
+        try { visitorSignal.throwIfAborted(); publications.set(website, await readVisitor(website, { signal: visitorSignal })); }
+        catch { signal?.throwIfAborted(); publications.set(website, { website, state: 'unavailable', checkedAt: now(), facts: [] }); }
+      }
+    }
+    await Promise.all([visitorWorker(), visitorWorker()]);
+    for (const [key, value] of results) if (value.state === 'checked') {
+      const publication = publications.get(value.website);
+      results.set(key, { ...value, officialInfo: publication ? { ...publication, source: request.items.find(item => item.key === key).url } : null });
     }
     const urls = [...new Set(request.items.filter(item => item.type === 'event').map(item => item.url))];
     for (let at = 0; at < urls.length; at += 2) {

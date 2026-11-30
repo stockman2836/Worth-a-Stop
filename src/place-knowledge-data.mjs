@@ -1,4 +1,5 @@
 import { validPlaceReference } from './place-reference.mjs';
+import { validOfficialVisitorInfo } from './official-visitor-data.mjs';
 
 const osm = /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/[1-9]\d*$/;
 const reservations = ['required', 'recommended', 'yes', 'no'];
@@ -20,6 +21,16 @@ export function validVisitorInfo(value, source) {
 
 export function placeKnowledge(place, language) {
   const result = [];
+  if (validOfficialVisitorInfo(place.officialInfo, place.url)) {
+    const info = place.officialInfo;
+    const publisher = language === 'ru' ? 'Сайт из OSM' : 'Website listed in OSM';
+    for (const fact of info.facts) result.push({ kind: 'official', text: `«${fact.text}»`, language: fact.language,
+      source: fact.url, publisher, checkedAt: info.checkedAt });
+    result.push({ kind: 'official-status', text: language === 'ru' ?
+      (info.state === 'incomplete' ? 'Сайт прочитан частично. Условия цитируются на языке публикации.' : info.facts.length ? 'Условия цитируются на языке публикации.' : 'В прочитанных страницах не найдены поддерживаемые сведения о билетах и бронировании.') :
+      (info.state === 'incomplete' ? 'Website partially read. Conditions are quoted in their published language.' : info.facts.length ? 'Conditions are quoted in their published language.' : 'No supported ticket or booking information found in the pages read.'),
+      language, source: info.website, publisher, checkedAt: info.checkedAt });
+  }
   if (validPlaceReference(place.reference, place.wikidata)) {
     const descriptions = place.reference.descriptions ?? {};
     const sourceLanguage = descriptions[language] ? language : language === 'ru' && descriptions.en ? 'en' : null;

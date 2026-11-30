@@ -2,6 +2,7 @@ import { itineraryStop } from './itinerary.mjs';
 import { verification, validSourceUrl } from './stop-verification.mjs';
 import { pauseVenue } from './planned-pause.mjs';
 import { validVisitorInfo } from './place-knowledge-data.mjs';
+import { validOfficialVisitorInfo } from './official-visitor-data.mjs';
 
 export async function refreshSelectedStops(stops, timeZone, { signal, fetchResponse = fetch, now = Date.now } = {}) {
   const selected = stops.flatMap((stop, index) => stop.completed || stop.type === 'pause' && !pauseVenue(stop) ? [] :
@@ -24,6 +25,8 @@ export async function refreshSelectedStops(stops, timeZone, { signal, fetchRespo
             !Number.isFinite(check.checkedAt) || check.checkedAt < 0 || check.checkedAt > now() + 60000 ||
             check.hours != null && (typeof check.hours !== 'string' || check.hours.length > 2000) ||
             Object.hasOwn(check, 'visitorInfo') && check.visitorInfo !== null && !validVisitorInfo(check.visitorInfo, item.url) ||
+            check.officialInfo != null && !validOfficialVisitorInfo({ ...check.officialInfo,
+              state: check.officialInfo.state === 'unavailable' && check.officialInfo.facts?.length === 0 ? 'checked' : check.officialInfo.state }, item.url) ||
             check.state === 'checked' && !['available', 'cancelled', 'postponed', 'sold-out', 'online', 'closed'].includes(check.availability) ||
             check.state === 'checked' && item.type === 'osm' && !Object.hasOwn(check, 'hours') ||
             check.state === 'checked' && item.type === 'event' && check.availability === 'available' && !Object.hasOwn(check, 'start') ||
@@ -44,12 +47,20 @@ export async function refreshSelectedStops(stops, timeZone, { signal, fetchRespo
     if (confirmed && stop.type !== 'event' && Object.hasOwn(check, 'hours')) {
       changed.hours = check.hours;
       if (stop.type === 'place' && Object.hasOwn(check, 'visitorInfo')) changed.visitorInfo = check.visitorInfo;
+      if (stop.type === 'place' && Object.hasOwn(check, 'officialInfo')) {
+        const publication = check.officialInfo;
+        // A partial crawl can introduce quotes when none were saved; it cannot
+        // replace an earlier snapshot with fewer pages or relabel its date.
+        if (publication === null || publication.state === 'checked' || publication.state === 'incomplete' && !stop.officialInfo && publication.facts.length) changed.officialInfo = publication;
+      }
       if (pauseVenue(stop)) changed[stop.pauseKind === 'rest' ? 'restVenue' : 'mealVenue'] = { ...pauseVenue(stop), hours: check.hours };
     }
     const next = { ...itineraryStop(changed, stop.type), duration: stop.duration };
-    rows.push({ before: stop, after: next, state: check.state, changed: stop.hours !== next.hours || stop.start !== next.start ||
+    rows.push({ before: stop, after: next, state: check.state, officialState: check.officialInfo?.state,
+      changed: stop.hours !== next.hours || stop.start !== next.start ||
       stop.end !== next.end || (stop.verification?.availability ?? 'unknown') !== info.availability ||
-      stop.visitorInfo?.fee !== next.visitorInfo?.fee || stop.visitorInfo?.reservation !== next.visitorInfo?.reservation });
+      stop.visitorInfo?.fee !== next.visitorInfo?.fee || stop.visitorInfo?.reservation !== next.visitorInfo?.reservation ||
+      JSON.stringify(stop.officialInfo?.facts) !== JSON.stringify(next.officialInfo?.facts) || stop.officialInfo?.website !== next.officialInfo?.website });
     return next;
   });
   return { stops: updated, rows, duplicate: new Set(updated.map(stop => stop.id)).size !== updated.length };

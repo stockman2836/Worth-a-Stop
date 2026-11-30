@@ -1,0 +1,66 @@
+import { load } from 'cheerio';
+import { page } from './official-calendars.mjs';
+import { visitorWebsite } from './official-visitor-data.mjs';
+
+// Quotes preserve the source's conditions and currency. No inferred price,
+// availability, translation or reservation requirement is generated here.
+const topic = /ticket|admission|entrance|booking|reservation|free to visit|билет|вход|бронир|bigliett|prenotazion|billet|réserv|eintritt|reservier|entradas?/iu;
+const price = /(?:\d[\d.,\s]*\s*(?:€|\$|£|₽|¥|EUR\b|USD\b|GBP\b|RUB\b|JPY\b|AED\b|руб|евро)|[€$£¥]\s*\d|\bfree (?:(?:general )?admission|entry|tickets?|to visit)\b|(?:admission|entry) (?:is )?free\b|бесплатн|ingresso gratuito|entrée gratuite)/iu;
+const booking = /(?:book|reserv|брони|prenot|réserv).{0,65}(?:required|mandatory|recommend|advance|online|обязат|заранее|рекоменду|obbligatori|consigli|nécessaire|obligatoire|erforderlich)|(?:required|mandatory|advance|online).{0,45}(?:book|reserv)/iu;
+const linkLabel = /^(?:tickets?(?: and prices)?|admission(?: and prices)?|prices?|booking|reservations?|plan your visit|visitor information|билеты(?: и цены)?|цены|правила посещения|бронирование|biglietti|tariffe|prenotazioni|billetterie|tarifs|réservations|eintrittspreise|tickets und preise|entradas|precios)$/iu;
+
+export function visitorPublication(document) {
+  const $ = load(document.html);
+  $('script,style,noscript,template,[hidden],[aria-hidden="true"]').remove();
+  const language = ($('html').attr('lang') || 'und').trim();
+  const facts = [], links = new Set();
+  // Links are followed only when the site explicitly publishes a visitor label.
+  for (const node of $('a[href]').toArray()) {
+    if (!linkLabel.test($(node).text().replace(/\s+/g, ' ').trim())) continue;
+    try {
+      const target = visitorWebsite(new URL($(node).attr('href'), document.url).href);
+      if (target && new URL(target).origin === document.url.origin && target !== document.url.href &&
+          !/\.(?:pdf|jpe?g|png|zip)$/i.test(new URL(target).pathname)) links.add(target);
+    } catch { /* Unsupported link. */ }
+  }
+  $('nav,footer,header').remove();
+  for (const node of $('p,li,td,dd').toArray()) {
+    const el = $(node);
+    if (el.find('p,li,td,dd').length) continue;
+    const text = el.text().replace(/\s+/g, ' ').trim();
+    if (text.length < 12 || text.length > 280 || !topic.test(text) || !(price.test(text) || booking.test(text))) continue;
+    if (!facts.some(fact => fact.text === text)) facts.push({ text, language: /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und', url: document.url.href });
+    if (facts.length === 3) break;
+  }
+  return { facts, links: [...links].slice(0, 2) };
+}
+
+export function createOfficialVisitorReader({ readPage = page, now = Date.now } = {}) {
+  const cache = new Map();
+  return async (website, { signal } = {}) => {
+    signal?.throwIfAborted();
+    const saved = cache.get(website);
+    if (saved?.expires > now()) return saved.value;
+    const taskSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(9000)]);
+    const facts = [], seen = new Set([website]);
+    let failed = false, read = false;
+    const queue = [website];
+    while (queue.length && !taskSignal.aborted) {
+      const url = queue.shift();
+      try {
+        const document = await readPage(new URL(url), 0, { signal: taskSignal });
+        taskSignal.throwIfAborted();
+        if (document.url.origin !== new URL(website).origin) throw Error('Website redirected outside source');
+        read = true;
+        const publication = visitorPublication(document);
+        for (const fact of publication.facts) if (!facts.some(previous => previous.text === fact.text) && facts.length < 3) facts.push(fact);
+        if (url === website) for (const link of publication.links) if (!seen.has(link)) { seen.add(link); queue.push(link); }
+      } catch { signal?.throwIfAborted(); failed = true; }
+    }
+    signal?.throwIfAborted();
+    const value = { website, state: !read ? 'unavailable' : failed || taskSignal.aborted ? 'incomplete' : 'checked', checkedAt: now(), facts };
+    if (cache.size >= 200) cache.delete(cache.keys().next().value);
+    cache.set(website, { value, expires: now() + (value.state === 'checked' ? 600000 : 60000) });
+    return value;
+  };
+}

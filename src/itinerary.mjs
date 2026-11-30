@@ -7,6 +7,7 @@ import { verification } from './stop-verification.mjs';
 import { visitPeriods } from './visit-preferences.mjs';
 import { validPlaceReference } from './place-reference.mjs';
 import { validVisitorInfo } from './place-knowledge-data.mjs';
+import { validOfficialVisitorInfo } from './official-visitor-data.mjs';
 
 export function itineraryStop(item, type) {
   if (type === 'pause') return { ...plannedPause({ kind: item.pauseKind, start: item.start, end: item.end, duration: item.duration, key: item.pauseKey }, item.location, pauseVenue(item)),
@@ -25,6 +26,10 @@ export function itineraryStop(item, type) {
     hours: type === 'place' && typeof item.hours === 'string' ? item.hours : null, ...(location && { location }),
     ...(type === 'place' && item.required === true && { required: true }),
     ...(type === 'place' && /^Q[1-9]\d*$/.test(item.wikidata) && { wikidata: item.wikidata }),
+    ...(type === 'place' && validOfficialVisitorInfo(item.officialInfo, url.href) && { officialInfo: {
+      source: url.href, website: item.officialInfo.website, state: item.officialInfo.state, checkedAt: item.officialInfo.checkedAt,
+      facts: item.officialInfo.facts.map(({ text, language, url }) => ({ text, language, url })),
+    } }),
     ...(type === 'place' && validPlaceReference(item.reference, item.wikidata) && {
       reference: { url: item.reference.url, wikipediaLanguages: item.reference.wikipediaLanguages, checkedAt: item.reference.checkedAt,
         ...(item.reference.names && { names: { ...item.reference.names } }), ...(item.reference.descriptions && { descriptions: { ...item.reference.descriptions } }) },
@@ -91,7 +96,7 @@ export function itineraryStore(cityId, storage) {
               next.hours !== null && (typeof next.hours !== 'string' || next.hours.length > 2000) ||
               stop.type === 'event' && Number.isFinite(stop.start) && !Number.isFinite(next.start)) throw Error('Invalid refreshed data');
           const valid = itineraryStop({ ...stop, hours: next.hours, start: next.start, end: next.end,
-            verification: next.verification, visitorInfo: next.visitorInfo,
+            verification: next.verification, visitorInfo: next.visitorInfo, officialInfo: next.officialInfo,
             ...(pauseVenue(stop) && { [stop.pauseKind === 'rest' ? 'restVenue' : 'mealVenue']: { ...pauseVenue(stop), hours: next.hours } }) }, stop.type);
           return { ...valid, duration: stop.duration };
         });

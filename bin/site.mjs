@@ -22,6 +22,7 @@ const assets = new Map([
   ['/recommendation-request.mjs', ['../src/recommendation-request.mjs', 'text/javascript']],
   ['/stop-verification.mjs', ['../src/stop-verification.mjs', 'text/javascript']],
   ['/stop-refresh.mjs', ['../src/stop-refresh.mjs', 'text/javascript']],
+  ['/official-visitor-data.mjs', ['../src/official-visitor-data.mjs', 'text/javascript']],
   ['/stop-refresh-panel.mjs', ['../web/stop-refresh-panel.mjs', 'text/javascript']],
   ['/remaining-alternatives.mjs', ['../src/remaining-alternatives.mjs', 'text/javascript']],
   ['/remaining-alternatives-panel.mjs', ['../web/remaining-alternatives-panel.mjs', 'text/javascript']],

@@ -90,7 +90,8 @@ export async function recommendCandidates(input, { config = localModelConfig(), 
       distanceFromStartKm: distanceKm(origin, stop.location),
       hours: stop.hours && stop.hours.length <= 100 ? stop.hours : null, start: stop.start, end: stop.end, status: Number.isInteger(item.status) ? item.status : null,
       ...(description && { description: { text: description.text, language: description.language, source: description.source } }),
-      ...(stop.visitorInfo && { fee: stop.visitorInfo.fee, reservation: stop.visitorInfo.reservation }) };
+      ...(stop.visitorInfo && { fee: stop.visitorInfo.fee, reservation: stop.visitorInfo.reservation }),
+      ...(stop.officialInfo?.facts.length && { publishedVisitorConditions: stop.officialInfo.facts.slice(0, 1) }) };
     }),
   };
   const format = { type: 'object', additionalProperties: false, required: ['selections'], properties: {

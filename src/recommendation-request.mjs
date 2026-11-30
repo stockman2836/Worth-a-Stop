@@ -5,6 +5,7 @@ import { itineraryStop } from './itinerary.mjs';
 import { paces } from './auto-plan.mjs';
 import { validPlaceReference } from './place-reference.mjs';
 import { validVisitorInfo } from './place-knowledge-data.mjs';
+import { validOfficialVisitorInfo } from './official-visitor-data.mjs';
 
 export function recommendationRequest(city, context, candidates, { language, pace, interests }) {
   const chosen = shortlistPlaces(candidates.places, interests, context.origin), urls = new Set(chosen.map(item => item.url));
@@ -23,7 +24,8 @@ export function recommendationRequest(city, context, candidates, { language, pac
       url: item.reference.url, wikipediaLanguages: item.reference.wikipediaLanguages, checkedAt: item.reference.checkedAt,
       ...(item.reference.descriptions && { descriptions: item.reference.descriptions }),
     } }),
-    ...(validVisitorInfo(item.visitorInfo, item.url) && { visitorInfo: item.visitorInfo }) });
+    ...(validVisitorInfo(item.visitorInfo, item.url) && { visitorInfo: item.visitorInfo }),
+    ...(validOfficialVisitorInfo(item.officialInfo, item.url) && { officialInfo: item.officialInfo }) });
   return { city: { id: city.id, name: city.name, timezone: city.timezone, latitude: city.latitude, longitude: city.longitude },
     day: context.day, startTime: context.startTime, endTime: context.endTime, origin: context.origin,
     language, pace, interests: normalizeInterests(interests), places: chosen.map(record), events: events.map(record) };
@@ -40,6 +42,7 @@ export function validRecommendationRequest(input) {
     for (const [items, type] of [[input.places, 'place'], [input.events, 'event']]) for (const item of items) {
       if (typeof item.title !== 'string' || item.title.length > 160 || typeof item.url !== 'string' || item.url.length > 2048 ||
           item.hours !== null && (typeof item.hours !== 'string' || item.hours.length > 2000) ||
+          item.officialInfo !== undefined && !validOfficialVisitorInfo(item.officialInfo, item.url) ||
           item.reference !== undefined && !validPlaceReference(item.reference, item.wikidata) ||
           item.visitorInfo !== undefined && !validVisitorInfo(item.visitorInfo, item.url)) return false;
       itineraryStop(item, type);

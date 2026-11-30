@@ -7,13 +7,18 @@ import { validReturnTrip, returnStop } from './return-trip.mjs';
 import { withStartingPoint } from './starting-point.mjs';
 import { walkingLegs } from './walking-legs.mjs';
 import { sourceBlocked } from './stop-verification.mjs';
+import { validOfficialVisitorInfo } from './official-visitor-data.mjs';
 
 export function unvisitedCandidates(candidates, stops) {
   const completed = stops.filter(stop => stop.completed);
   const excluded = [...completed, ...stops.filter(sourceBlocked)];
   const places = new Set(excluded.filter(stop => stop.type === 'place').map(stop => stop.url));
   const events = new Set(excluded.filter(stop => stop.type === 'event').map(stop => stop.id));
-  return { ...candidates, places: candidates.places.filter(place => !places.has(place.url)),
+  const publications = new Map(stops.filter(stop => !stop.completed && validOfficialVisitorInfo(stop.officialInfo, stop.url)).map(stop => [stop.url, stop.officialInfo]));
+  return { ...candidates, places: candidates.places.filter(place => !places.has(place.url)).map(place => {
+    const saved = publications.get(place.url);
+    return saved && (!place.officialInfo || saved.checkedAt > place.officialInfo.checkedAt) ? { ...place, officialInfo: saved } : place;
+  }),
     events: candidates.events.filter(event => {
       try { return !events.has(itineraryStop(event, 'event').id); } catch { return false; }
     }) };

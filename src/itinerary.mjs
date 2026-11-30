@@ -29,6 +29,9 @@ export function itineraryStop(item, type) {
     ...(type === 'place' && validOfficialVisitorInfo(item.officialInfo, url.href) && { officialInfo: {
       source: url.href, website: item.officialInfo.website, state: item.officialInfo.state, checkedAt: item.officialInfo.checkedAt,
       facts: item.officialInfo.facts.map(({ text, language, url }) => ({ text, language, url })),
+      ...(item.officialInfo.ticketTables?.length && { ticketTables: item.officialInfo.ticketTables.map(table => ({
+        title: table.title, headers: [...table.headers], rows: table.rows.map(row => [...row]), notes: [...table.notes], language: table.language, url: table.url,
+      })) }),
     } }),
     ...(type === 'place' && validPlaceReference(item.reference, item.wikidata) && {
       reference: { url: item.reference.url, wikipediaLanguages: item.reference.wikipediaLanguages, checkedAt: item.reference.checkedAt,

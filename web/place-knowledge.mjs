@@ -8,7 +8,30 @@ export function renderPlaceKnowledge(element, place, language) {
   element.append(summary); element.open = open;
   for (const entry of entries) {
     const paragraph = document.createElement('p'); paragraph.className = 'place-knowledge-fact';
-    paragraph.lang = entry.language; paragraph.textContent = entry.text;
+    paragraph.lang = entry.language;
+    if (entry.kind === 'ticket-table') {
+      const figure = document.createElement('figure'); figure.className = 'ticket-publication'; figure.lang = entry.language;
+      const scroll = document.createElement('div'); scroll.className = 'ticket-table-scroll'; scroll.tabIndex = 0; scroll.lang = language;
+      scroll.setAttribute('role', 'region'); scroll.setAttribute('aria-label', language === 'ru' ? 'Цены из источника' : 'Published ticket prices');
+      const table = document.createElement('table'); table.lang = entry.language;
+      const caption = document.createElement('caption'); caption.textContent = entry.table.title; table.append(caption);
+      const head = document.createElement('thead'), heading = document.createElement('tr');
+      const fallbackHeaders = language === 'ru' ? ['Категория посетителей', 'Цена из публикации'] : ['Visitor category', 'Published price'];
+      const noSourceHeaders = entry.table.headers.every(header => !header);
+      entry.table.headers.forEach((value, index) => { const cell = document.createElement('th'); cell.scope = 'col';
+        if (noSourceHeaders) cell.lang = language;
+        cell.textContent = value || (noSourceHeaders ? fallbackHeaders[index] : ''); heading.append(cell); });
+      head.append(heading); table.append(head);
+      const body = document.createElement('tbody');
+      for (const row of entry.table.rows) {
+        const line = document.createElement('tr');
+        row.forEach((value, index) => { const cell = document.createElement(index ? 'td' : 'th'); if (!index) cell.scope = 'row'; cell.textContent = value; line.append(cell); });
+        body.append(line);
+      }
+      table.append(body); scroll.append(table); figure.append(scroll);
+      for (const note of entry.table.notes) { const text = document.createElement('p'); text.className = 'ticket-table-note'; text.textContent = note; figure.append(text); }
+      element.append(figure);
+    } else paragraph.textContent = entry.text;
     const source = document.createElement('a'); source.href = entry.source;
     source.textContent = entry.publisher + (entry.language !== language ? ` (${entry.language.toUpperCase()})` : '');
     paragraph.append(' ', source); element.append(paragraph);

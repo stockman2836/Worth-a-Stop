@@ -24,11 +24,17 @@ export function placeKnowledge(place, language) {
   if (validOfficialVisitorInfo(place.officialInfo, place.url)) {
     const info = place.officialInfo;
     const publisher = language === 'ru' ? 'Сайт из OSM' : 'Website listed in OSM';
+    for (const table of info.ticketTables ?? []) result.push({ kind: 'ticket-table', table, language: table.language,
+      source: table.url, publisher, checkedAt: info.checkedAt });
     for (const fact of info.facts) result.push({ kind: 'official', text: `«${fact.text}»`, language: fact.language,
       source: fact.url, publisher, checkedAt: info.checkedAt });
-    result.push({ kind: 'official-status', text: language === 'ru' ?
-      (info.state === 'incomplete' ? 'Сайт прочитан частично. Условия цитируются на языке публикации.' : info.facts.length ? 'Условия цитируются на языке публикации.' : 'В прочитанных страницах не найдены поддерживаемые сведения о билетах и бронировании.') :
-      (info.state === 'incomplete' ? 'Website partially read. Conditions are quoted in their published language.' : info.facts.length ? 'Conditions are quoted in their published language.' : 'No supported ticket or booking information found in the pages read.'),
+    const partial = info.state === 'incomplete' ? language === 'ru' ? 'Сайт прочитан частично. ' : 'Website partially read. ' : '';
+    const explanation = info.ticketTables?.length ? language === 'ru' ?
+      'Показаны отдельные опубликованные таблицы тарифов на языке источника. Полные условия — по ссылке.' :
+      'Selected ticket tables are shown in their published language. Follow the source link for the full conditions.' :
+      language === 'ru' ? (info.facts.length ? 'Условия цитируются на языке публикации.' : 'В прочитанных страницах не найдены поддерживаемые сведения о билетах и бронировании.') :
+      (info.facts.length ? 'Conditions are quoted in their published language.' : 'No supported ticket or booking information found in the pages read.');
+    result.push({ kind: 'official-status', text: partial + explanation,
       language, source: info.website, publisher, checkedAt: info.checkedAt });
   }
   if (validPlaceReference(place.reference, place.wikidata)) {

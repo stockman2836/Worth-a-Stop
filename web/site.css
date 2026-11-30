@@ -650,6 +650,14 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 .place-knowledge .place-knowledge-date { color: var(--muted); font-size: .8125rem; line-height: 1.5; }
 .place-knowledge a { text-underline-offset: .15rem; }
 .place-knowledge { min-width: 0; overflow-wrap: anywhere; }
+.ticket-publication { margin: .8rem 0; min-width: 0; }
+.ticket-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: .5rem; }
+.ticket-publication table { width: 100%; border-collapse: collapse; font-size: .875rem; line-height: 1.5; }
+.ticket-publication caption { padding: .7rem; text-align: left; font-weight: 600; color: var(--ink); }
+.ticket-publication th, .ticket-publication td { padding: .55rem .65rem; border-top: 1px solid var(--line); text-align: left; vertical-align: top; min-width: 5rem; }
+.ticket-publication thead { background: var(--surface-soft); }
+.ticket-publication tbody th { font-weight: 500; }
+.ticket-publication .ticket-table-note { font-size: .875rem; line-height: 1.6; margin: .6rem 0; }
 .background-source-check { padding: 1rem; margin-block: 1rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); }
 .background-source-check p { margin-top: 0; font-size: .875rem; line-height: 1.6; }
 .background-source-check button { font: inherit; font-size: .875rem; padding: .55rem .7rem; border: 1px solid var(--line-strong); border-radius: .5rem; background: var(--surface-soft); color: var(--secondary); }

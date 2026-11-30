@@ -1,6 +1,7 @@
 import { load } from 'cheerio';
 import { page } from './official-calendars.mjs';
 import { visitorWebsite } from './official-visitor-data.mjs';
+import { ticketTables } from './ticket-tables.mjs';
 
 // Quotes preserve the source's conditions and currency. No inferred price,
 // availability, translation or reservation requirement is generated here.
@@ -26,13 +27,16 @@ export function visitorPublication(document) {
   $('nav,footer,header').remove();
   for (const node of $('p,li,td,dd').toArray()) {
     const el = $(node);
+    if (el.parents('table').length) continue;
     if (el.find('p,li,td,dd').length) continue;
     const text = el.text().replace(/\s+/g, ' ').trim();
     if (text.length < 12 || text.length > 280 || !topic.test(text) || !(price.test(text) || booking.test(text))) continue;
     if (!facts.some(fact => fact.text === text)) facts.push({ text, language: /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und', url: document.url.href });
     if (facts.length === 3) break;
   }
-  return { facts, links: [...links].slice(0, 2) };
+  const sourceLanguage = /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und';
+  const tables = ticketTables($, document, sourceLanguage);
+  return { facts, links: [...links].slice(0, 2), ...(tables.length && { ticketTables: tables }) };
 }
 
 export function createOfficialVisitorReader({ readPage = page, now = Date.now } = {}) {
@@ -42,7 +46,7 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now } 
     const saved = cache.get(website);
     if (saved?.expires > now()) return saved.value;
     const taskSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(9000)]);
-    const facts = [], seen = new Set([website]);
+    const facts = [], tables = [], seen = new Set([website]);
     let failed = false, read = false;
     const queue = [website];
     while (queue.length && !taskSignal.aborted) {
@@ -54,11 +58,14 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now } 
         read = true;
         const publication = visitorPublication(document);
         for (const fact of publication.facts) if (!facts.some(previous => previous.text === fact.text) && facts.length < 3) facts.push(fact);
+        for (const table of publication.ticketTables ?? []) if (tables.length < 2 && !tables.some(previous =>
+          JSON.stringify([previous.title, previous.headers, previous.rows, previous.notes]) === JSON.stringify([table.title, table.headers, table.rows, table.notes]))) tables.push(table);
         if (url === website) for (const link of publication.links) if (!seen.has(link)) { seen.add(link); queue.push(link); }
       } catch { signal?.throwIfAborted(); failed = true; }
     }
     signal?.throwIfAborted();
-    const value = { website, state: !read ? 'unavailable' : failed || taskSignal.aborted ? 'incomplete' : 'checked', checkedAt: now(), facts };
+    const value = { website, state: !read ? 'unavailable' : failed || taskSignal.aborted ? 'incomplete' : 'checked', checkedAt: now(), facts,
+      ...(tables.length && { ticketTables: tables }) };
     if (cache.size >= 200) cache.delete(cache.keys().next().value);
     cache.set(website, { value, expires: now() + (value.state === 'checked' ? 600000 : 60000) });
     return value;

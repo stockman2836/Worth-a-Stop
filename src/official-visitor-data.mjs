@@ -40,6 +40,13 @@ export function visitorWebsite(value) {
   } catch { return null; }
 }
 
+export function validTicketReferral(referral, website, destination) {
+  return Boolean(referral && validSourceUrl(website) && validSourceUrl(referral.from) && validSourceUrl(referral.to) && validSourceUrl(destination) &&
+    visitorWebsite(referral.to) === referral.to &&
+    new URL(referral.from).origin === new URL(website).origin && new URL(referral.to).origin !== new URL(website).origin &&
+    new URL(destination).origin === new URL(referral.to).origin);
+}
+
 export function validOfficialVisitorInfo(value, source) {
   return Boolean(value && /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/[1-9]\d*$/.test(source) && value.source === source &&
     typeof value.website === 'string' && visitorWebsite(value.website) === value.website && ['checked', 'incomplete'].includes(value.state) &&
@@ -51,5 +58,6 @@ export function validOfficialVisitorInfo(value, source) {
     (value.ticketTables === undefined || Array.isArray(value.ticketTables) && value.ticketTables.length <= 2 &&
       value.ticketTables.every(table => validTicketTable(table) && new URL(table.url).origin === new URL(value.website).origin)) &&
     (value.ticketOffers === undefined || Array.isArray(value.ticketOffers) && value.ticketOffers.length <= 6 &&
-      value.ticketOffers.every(offer => validTicketOffer(offer, source) && new URL(offer.url).origin === new URL(value.website).origin)));
+      value.ticketOffers.every(offer => validTicketOffer(offer, source) && (offer.referral === undefined ?
+        new URL(offer.url).origin === new URL(value.website).origin : validTicketReferral(offer.referral, value.website, offer.url)))));
 }

@@ -1,8 +1,8 @@
 import { load } from 'cheerio';
 import { page } from './official-calendars.mjs';
-import { visitorWebsite } from './official-visitor-data.mjs';
 import { ticketTables } from './ticket-tables.mjs';
 import { offerGraph, ticketOffers } from './ticket-offers.mjs';
+import { ticketReferrals, ticketLinkLabel, ticketPageUrl } from './ticket-referrals.mjs';
 
 // Quotes preserve the source's conditions and currency. No inferred price,
 // availability, translation or reservation requirement is generated here.
@@ -17,12 +17,14 @@ export function visitorPublication(document) {
   const sourceLanguage = /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und';
   const graph = offerGraph($, document, sourceLanguage);
   $('script,style,noscript,template,[hidden],[aria-hidden="true"]').remove();
+  const referrals = ticketReferrals($, document);
   const facts = [], links = new Set();
   // Links are followed only when the site explicitly publishes a visitor label.
   for (const node of $('a[href]').toArray()) {
-    if (!linkLabel.test($(node).text().replace(/\s+/g, ' ').trim())) continue;
+    const label = $(node).text().replace(/\s+/g, ' ').trim();
+    if (!linkLabel.test(label) && !ticketLinkLabel.test(label)) continue;
     try {
-      const target = visitorWebsite(new URL($(node).attr('href'), document.url).href);
+      const target = ticketPageUrl($(node).attr('href'), document.url);
       if (target && new URL(target).origin === document.url.origin && target !== document.url.href &&
           !/\.(?:pdf|jpe?g|png|zip)$/i.test(new URL(target).pathname)) links.add(target);
     } catch { /* Unsupported link. */ }
@@ -39,13 +41,14 @@ export function visitorPublication(document) {
   }
   const tables = ticketTables($, document, sourceLanguage);
   // Graphs stay in the server reader cache, never in the browser snapshot.
-  return { facts, links: [...links].slice(0, 2), ...(tables.length && { ticketTables: tables }), ...(graph && { offerGraph: graph }) };
+  return { facts, links: [...links].slice(0, 2), ...(tables.length && { ticketTables: tables }), ...(graph && { offerGraph: graph }),
+    ...(referrals.length && { ticketReferrals: referrals }) };
 }
 
 export function createOfficialVisitorReader({ readPage = page, now = Date.now } = {}) {
   const cache = new Map();
   function bind(entry, identity, website) {
-    const offers = [...new Map(entry.graphs.flatMap(graph => ticketOffers(graph, identity, website)).map(offer => [JSON.stringify(offer), offer])).values()].slice(0, 6);
+    const offers = [...new Map(entry.graphs.flatMap(({ graph, referral }) => ticketOffers(graph, identity, website, { referral })).map(offer => [JSON.stringify(offer), offer])).values()].slice(0, 6);
     return { ...entry.value, ...(offers.length && { ticketOffers: offers }) };
   }
   function project(entry, website, identity, identities) {
@@ -57,22 +60,34 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now } 
     const saved = cache.get(website);
     if (saved?.expires > now()) return project(saved, website, identity, identities);
     const taskSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(9000)]);
-    const facts = [], tables = [], graphs = [], seen = new Set([website]);
+    const facts = [], tables = [], graphs = [], referrals = [], seen = new Set([website]);
     let failed = false, read = false;
     const queue = [website];
     while (queue.length && !taskSignal.aborted) {
       const url = queue.shift();
       try {
-        const document = await readPage(new URL(url), 0, { signal: taskSignal });
+        const document = await readPage(new URL(url), 0, { signal: taskSignal, allowedOrigins: [new URL(website).origin] });
         taskSignal.throwIfAborted();
         if (document.url.origin !== new URL(website).origin) throw Error('Website redirected outside source');
         read = true;
         const publication = visitorPublication(document);
-        if (publication.offerGraph) graphs.push(publication.offerGraph);
+        if (publication.offerGraph) graphs.push({ graph: publication.offerGraph });
+        for (const referral of publication.ticketReferrals ?? []) if (referrals.length < 2 && !referrals.some(previous => previous.to === referral.to)) referrals.push(referral);
         for (const fact of publication.facts) if (!facts.some(previous => previous.text === fact.text) && facts.length < 3) facts.push(fact);
         for (const table of publication.ticketTables ?? []) if (tables.length < 2 && !tables.some(previous =>
           JSON.stringify([previous.title, previous.headers, previous.rows, previous.notes]) === JSON.stringify([table.title, table.headers, table.rows, table.notes]))) tables.push(table);
         if (url === website) for (const link of publication.links) if (!seen.has(link)) { seen.add(link); queue.push(link); }
+      } catch { signal?.throwIfAborted(); failed = true; }
+    }
+    for (const referral of referrals) {
+      if (taskSignal.aborted) { failed = true;break; }
+      try {
+        const origin = new URL(referral.to).origin;
+        const document = await readPage(new URL(referral.to), 0, { signal: taskSignal, allowedOrigins: [origin] });
+        taskSignal.throwIfAborted();
+        if (document.url.origin !== origin) throw Error('Unlinked ticket-provider redirect');
+        const publication = visitorPublication(document);
+        if (publication.offerGraph) graphs.push({ graph: publication.offerGraph, referral });
       } catch { signal?.throwIfAborted(); failed = true; }
     }
     signal?.throwIfAborted();

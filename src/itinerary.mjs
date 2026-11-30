@@ -32,6 +32,7 @@ export function itineraryStop(item, type) {
       ...(item.officialInfo.ticketOffers?.length && { ticketOffers: item.officialInfo.ticketOffers.map(offer => ({
         place: url.href, name: offer.name, description: offer.description, price: offer.price, currency: offer.currency,
         conditions: offer.conditions.map(({ field, value }) => ({ field, value })), language: offer.language, url: offer.url,
+        ...(offer.referral && { referral: { from: offer.referral.from, to: offer.referral.to } }),
       })) }),
       ...(item.officialInfo.ticketTables?.length && { ticketTables: item.officialInfo.ticketTables.map(table => ({
         title: table.title, headers: [...table.headers], rows: table.rows.map(row => [...row]), notes: [...table.notes], language: table.language, url: table.url,

@@ -42,7 +42,9 @@ export function placeKnowledge(place, language) {
       table: { title: offer.name, headers: language === 'ru' ? ['Параметр', 'По публикации'] : ['Field', 'As published'],
         rows: [[labels.price, offer.price + ' ' + offer.currency], ...offer.conditions.map(condition => [labels[condition.field], conditionText(condition)])],
         notes: offer.description ? [offer.description] : [] },
-      language: offer.language, source: offer.url, publisher, checkedAt: info.checkedAt });
+      language: offer.language, source: offer.url,
+      publisher: offer.referral ? (language === 'ru' ? 'Билетный сервис' : 'Ticket provider') + ' · ' + new URL(offer.url).hostname : publisher,
+      ...(offer.referral && { referral: offer.referral }), checkedAt: info.checkedAt });
     for (const fact of info.facts) result.push({ kind: 'official', text: `«${fact.text}»`, language: fact.language,
       source: fact.url, publisher, checkedAt: info.checkedAt });
     const partial = info.state === 'incomplete' ? language === 'ru' ? 'Сайт прочитан частично. ' : 'Website partially read. ' : '';

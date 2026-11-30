@@ -34,8 +34,15 @@ export function renderPlaceKnowledge(element, place, language) {
       element.append(figure);
     } else paragraph.textContent = entry.text;
     const source = document.createElement('a'); source.href = entry.source;
+    source.lang = language;
     source.textContent = entry.publisher + (entry.language !== language ? ` (${entry.language.toUpperCase()})` : '');
-    paragraph.append(' ', source); element.append(paragraph);
+    paragraph.append(' ', source);
+    if (entry.referral) {
+      const venue = document.createElement('a'); venue.href = entry.referral.from; venue.lang = language;
+      venue.textContent = language === 'ru' ? 'По ссылке с сайта места' : 'Linked from the venue website';
+      paragraph.append(' · ', venue);
+    }
+    element.append(paragraph);
   }
   const dates = [...new Map(entries.map(entry => [entry.publisher, entry])).values()];
   const note = document.createElement('p'); note.className = 'place-knowledge-date';

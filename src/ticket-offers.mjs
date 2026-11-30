@@ -1,4 +1,4 @@
-import { validTicketOffer, ticketOfferFields, ticketAvailability, validTicketDate, visitorWebsite } from './official-visitor-data.mjs';
+import { validTicketOffer, ticketOfferFields, ticketAvailability, validTicketDate, validTicketReferral, visitorWebsite } from './official-visitor-data.mjs';
 
 const list = value => value === undefined ? [] : Array.isArray(value) ? value : [value];
 const type = (node, name) => list(node?.['@type']).some(value => value === name || value === 'https://schema.org/' + name || value === 'http://schema.org/' + name);
@@ -40,8 +40,10 @@ export function offerGraph($, document, language) {
   return nodes.length ? { nodes, url: document.url.href, language } : null;
 }
 
-export function ticketOffers(graph, identity, website) {
+export function ticketOffers(graph, identity, website, { referral } = {}) {
   if (!graph || !/^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/[1-9]\d*$/.test(identity?.source)) return [];
+  const sourceOrigin = new URL(website).origin, publicationOrigin = new URL(graph.url).origin;
+  if (referral === undefined ? publicationOrigin !== sourceOrigin : !validTicketReferral(referral, website, graph.url)) return [];
   const index = new Map(), base = graph.url;
   for (const node of graph.nodes) if (typeof node['@id'] === 'string' && Object.keys(node).some(field => !['@id', '@context'].includes(field))) {
     const id = key(node['@id'], base);
@@ -74,6 +76,17 @@ export function ticketOffers(graph, identity, website) {
   const wrapperCache = new Map();
   const sameNode = (left, right) => { const node = resolve(left);return Boolean(node && node === resolve(right)); };
   const pageReference = (value, page) => typeof value === 'string' ? key(value, base) === key(page['@id'] ?? page.url ?? base, base) : sameNode(value, page);
+  const landingPages = referral ? graph.nodes.filter(node => (type(node, 'WebPage') || type(node, 'ItemPage')) &&
+    canonical(key(node.url ?? node['@id'] ?? base, base)) === canonical(base)) : [];
+  function externalScope(offer, wrapper) {
+    if (!referral) return true;
+    // Do not mine recommendation widgets or unrelated products in a shop graph.
+    return landingPages.length > 0 && landingPages.every(page => {
+      const about = list(page.about), primary = list(page.mainEntity);
+      if (about.length && (about.length !== 1 || !matches(about[0]))) return false;
+      return primary.length === 1 && (sameNode(primary[0], offer) || wrapper && sameNode(primary[0], wrapper) || matches(primary[0]));
+    });
+  }
   function supportedWrapper(value) {
     const node = resolve(value);
     if (!node) return null;
@@ -85,7 +98,7 @@ export function ticketOffers(graph, identity, website) {
     if (!text(node.name) || !entryPurpose.test(purpose) || otherPurpose.test(purpose)) return null;
     if (node.serviceType !== undefined && typeof node.serviceType !== 'string') return null;
     if (node.url !== undefined && (typeof node.url !== 'string' || !visitorWebsite(key(node.url, base)) ||
-        new URL(key(node.url, base)).protocol !== 'https:' || new URL(key(node.url, base)).origin !== new URL(website).origin)) return null;
+        new URL(key(node.url, base)).protocol !== 'https:' || new URL(key(node.url, base)).origin !== publicationOrigin)) return null;
     // A provider or area referring elsewhere contradicts a page-level match.
     if (type(node, 'Service') && ['provider', 'areaServed'].some(field => node[field] !== undefined &&
         (list(node[field]).length !== 1 || !matches(list(node[field])[0])))) return null;
@@ -97,7 +110,7 @@ export function ticketOffers(graph, identity, website) {
     for (const page of pages) {
       const about = list(page.about), main = list(page.mainEntity);
       const address = key(page.url ?? page['@id'] ?? base, base);
-      if (!address || !visitorWebsite(address) || new URL(address).origin !== new URL(website).origin ||
+      if (!address || !visitorWebsite(address) || new URL(address).origin !== publicationOrigin ||
           main.length > 1 || main.length === 1 && !sameNode(main[0], node) || about.length !== 1 || !matches(about[0])) return null;
       linked = true;
     }
@@ -106,6 +119,7 @@ export function ticketOffers(graph, identity, website) {
   function parse(value, wrapper = null) {
     const offer = resolve(value);
     if (!offer || !type(offer, 'Offer') || type(offer, 'AggregateOffer') || unsupportedTerms.some(field => offer[field] !== undefined)) return null;
+    if (!externalScope(offer, wrapper)) return null;
     if (offer.itemOffered !== undefined && (Array.isArray(offer.itemOffered) ||
         !(matches(offer.itemOffered) || wrapper && sameNode(offer.itemOffered, wrapper)))) return null;
     if (offer.businessFunction !== undefined && !['http://purl.org/goodrelations/v1#Sell', 'https://purl.org/goodrelations/v1#Sell'].includes(offer.businessFunction)) return null;
@@ -140,9 +154,9 @@ export function ticketOffers(graph, identity, website) {
       conditions.push({ field, value: text(value) });
     }
     const url = offer.url === undefined ? wrapper?.url === undefined ? base : key(wrapper.url, base) : key(offer.url, base);
-    if (!url || !visitorWebsite(url) || new URL(url).protocol !== 'https:' || new URL(url).origin !== new URL(website).origin) return null;
+    if (!url || !visitorWebsite(url) || new URL(url).protocol !== 'https:' || new URL(url).origin !== publicationOrigin) return null;
     const result = { place: identity.source, name, description, price: typeof price === 'number' || typeof price === 'string' ? String(price) : null,
-      currency, conditions, language: graph.language, url };
+      currency, conditions, language: graph.language, url, ...(referral && { referral: { from: referral.from, to: referral.to } }) };
     return validTicketOffer(result, identity.source) ? result : null;
   }
   const result = [], seen = new Set();

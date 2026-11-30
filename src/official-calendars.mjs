@@ -14,8 +14,9 @@ function website(value) {
 }
 
 // Resolve each redirect independently and connect to the vetted address.
-export async function page(url, redirects = 0, { signal } = {}) {
+export async function page(url, redirects = 0, { signal, allowedOrigins } = {}) {
   signal?.throwIfAborted();
+  if (allowedOrigins && (!url || url.protocol !== 'https:' || !allowedOrigins.includes(url.origin))) throw Error('Unlinked portal origin');
   if (!url || redirects > 4 || !/^[a-z\d.-]+\.[a-z]{2,}$/i.test(url.hostname)) throw Error('Invalid portal URL');
   let onAbort;
   const aborted = signal && new Promise((_, reject) => { onAbort = () => reject(signal.reason); signal.addEventListener('abort', onAbort, { once: true }); });
@@ -31,7 +32,7 @@ export async function page(url, redirects = 0, { signal } = {}) {
   });
   if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
     response.destroy();
-    return page(website(new URL(response.headers.location, url).href), redirects + 1, { signal });
+    return page(website(new URL(response.headers.location, url).href), redirects + 1, { signal, allowedOrigins });
   }
   if (response.statusCode !== 200 || !response.headers['content-type']?.includes('html')) {
     response.destroy();

@@ -28,14 +28,14 @@ test('extracts bounded verbatim visitor quotes, preserving currency, qualificati
   assert.equal(visitorPublication(document(`<p>${free}</p><p>General admission free. Donations welcome.</p>`)).facts[0].text, free);
 });
 
-test('follows only published same-origin visitor links and retains cached retrieval times', async () => {
+test('follows published local visitor and external booking links and retains cached retrieval times', async () => {
   let clock = 1000;const calls = [];
   const read = createOfficialVisitorReader({ now: () => clock, readPage: async url => {
     calls.push(url.href);
     return document(url.pathname === '/' ? '<nav><a href="/tickets">Tickets</a></nav><a href="https://reseller.example/">Booking</a><a href="/guess">Other</a>' : `<html lang="en"><p>${ticket}</p></html>`, url.href);
   } });
-  const first = await read(website);assert.deepEqual(calls, [website, website + 'tickets']);assert.equal(first.facts[0].url, website + 'tickets');
-  clock += 100;assert.deepEqual(await read(website), first);assert.equal(calls.length, 2);
+  const first = await read(website);assert.deepEqual(calls, [website, website + 'tickets', 'https://reseller.example/']);assert.equal(first.facts[0].url, website + 'tickets');
+  clock += 100;assert.deepEqual(await read(website), first);assert.equal(calls.length, 3);
   assert.equal(validOfficialVisitorInfo({ ...first, source }, source), true);
 });
 

@@ -18,8 +18,16 @@ test('identity-bound structured offers render RU/EN prices, qualifications and s
         offers: { '@id': '#child' }, category: 'Children under 6 with an adult', url: website + 'tickets#child' },
       { '@id': '#child', '@type': 'Offer', itemOffered: { '@id': '#childTicket' }, price: 0, priceCurrency: 'EUR' },
     ] };
+    const provider = 'https://tickets.example/gallery';
+    const operatorData = structuredClone(data);
+    operatorData['@graph'] = operatorData['@graph'].filter(node => ['#museum', website + 'tickets', '#adultTicket', '#adult'].includes(node['@id']));
+    operatorData['@graph'].find(node => node['@type'] === 'ItemPage')['@id'] = provider;
+    operatorData['@graph'].find(node => node['@type'] === 'Product').url = provider + '#adult';
+    data['@graph'] = data['@graph'].filter(node => ['#museum', '#childTicket', '#child'].includes(node['@id']));
     const server = createStopRefresh({ query: async () => [{ type: 'node', id: 31, tags: { name: 'Gallery', website, wikidata: 'Q31', opening_hours: '24/7' } }],
-      readPage: async () => ({ url: new URL(website), html: '<html lang="en"><script type="application/ld+json">' + JSON.stringify(data) + '</script></html>' }) });
+      readPage: async url => ({ url: new URL(url.origin === new URL(website).origin ? website : provider), html: '<html lang="en"><script type="application/ld+json">' +
+        JSON.stringify(url.origin === new URL(website).origin ? data : operatorData) + '</script>' +
+        (url.origin === new URL(website).origin ? '<a href="' + provider + '">Buy tickets</a>' : '') + '</html>' }) });
     const response = await server({ timeZone: 'UTC', items: [{ key: '0', type: 'osm', url: source }] });
     const info = response.checks[0].officialInfo;
     const { evaluate, call, errors } = await browserHarness(t);
@@ -39,10 +47,12 @@ test('identity-bound structured offers render RU/EN prices, qualifications and s
       check(details.textContent.includes('2030-03-31')&&details.textContent.includes('Children under 6 with an adult'),'Dates and child eligibility must remain published data');
       check(details.querySelector('thead th').lang==='ru'&&details.querySelector('table').lang==='en','Generated field labels and source values need distinct language tags');
       check([...details.querySelectorAll('td')].find(cell=>cell.textContent==='Распродано').lang==='ru','Translated stock labels must have their actual spoken language');
-      check(details.querySelector('a').href==='https://gallery.example/tickets#adult','Offer-specific source links must be retained');
+      check(details.querySelector('a[href="https://tickets.example/gallery#adult"]'),'Offer-specific operator links must be retained');
+      check(details.textContent.includes('Билетный сервис · tickets.example (EN)')&&details.querySelector('a[href="https://gallery.example/"]'),'External prices must identify the operator domain and venue referral provenance');
       check(!details.querySelector('img')&&!window.injected,'Schema descriptions must be rendered as text');
       check(!details.textContent.includes('не найдены поддерживаемые'),'Offer-only pages must not be labelled empty');
       renderPlaceKnowledge(details,stop,'en');
+      check(details.textContent.includes('Ticket provider')&&details.textContent.includes('Linked from the venue website'),'External provenance labels should be bilingual');
       check(details.open&&details.textContent.includes('Sold out')&&details.textContent.includes('Tax included (as published)'),'English labels must work after switching language');
       check(details.textContent.includes('applicability')||details.textContent.includes('Applicability'),'Source dates must not imply applicability to the trip');
       details.scrollIntoView({block:'start'});

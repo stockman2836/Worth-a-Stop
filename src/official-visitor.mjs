@@ -2,6 +2,7 @@ import { load } from 'cheerio';
 import { page } from './official-calendars.mjs';
 import { visitorWebsite } from './official-visitor-data.mjs';
 import { ticketTables } from './ticket-tables.mjs';
+import { offerGraph, ticketOffers } from './ticket-offers.mjs';
 
 // Quotes preserve the source's conditions and currency. No inferred price,
 // availability, translation or reservation requirement is generated here.
@@ -12,8 +13,10 @@ const linkLabel = /^(?:tickets?(?: and prices)?|admission(?: and prices)?|prices
 
 export function visitorPublication(document) {
   const $ = load(document.html);
-  $('script,style,noscript,template,[hidden],[aria-hidden="true"]').remove();
   const language = ($('html').attr('lang') || 'und').trim();
+  const sourceLanguage = /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und';
+  const graph = offerGraph($, document, sourceLanguage);
+  $('script,style,noscript,template,[hidden],[aria-hidden="true"]').remove();
   const facts = [], links = new Set();
   // Links are followed only when the site explicitly publishes a visitor label.
   for (const node of $('a[href]').toArray()) {
@@ -34,19 +37,27 @@ export function visitorPublication(document) {
     if (!facts.some(fact => fact.text === text)) facts.push({ text, language: /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und', url: document.url.href });
     if (facts.length === 3) break;
   }
-  const sourceLanguage = /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und';
   const tables = ticketTables($, document, sourceLanguage);
-  return { facts, links: [...links].slice(0, 2), ...(tables.length && { ticketTables: tables }) };
+  // Graphs stay in the server reader cache, never in the browser snapshot.
+  return { facts, links: [...links].slice(0, 2), ...(tables.length && { ticketTables: tables }), ...(graph && { offerGraph: graph }) };
 }
 
 export function createOfficialVisitorReader({ readPage = page, now = Date.now } = {}) {
   const cache = new Map();
-  return async (website, { signal } = {}) => {
+  function bind(entry, identity, website) {
+    const offers = [...new Map(entry.graphs.flatMap(graph => ticketOffers(graph, identity, website)).map(offer => [JSON.stringify(offer), offer])).values()].slice(0, 6);
+    return { ...entry.value, ...(offers.length && { ticketOffers: offers }) };
+  }
+  function project(entry, website, identity, identities) {
+    if (!identities) return bind(entry, identity, website);
+    return { ...entry.value, ticketOffersBySource: new Map(identities.map(identity => [identity.source, bind(entry, identity, website).ticketOffers ?? []])) };
+  }
+  return async (website, { signal, identity, identities } = {}) => {
     signal?.throwIfAborted();
     const saved = cache.get(website);
-    if (saved?.expires > now()) return saved.value;
+    if (saved?.expires > now()) return project(saved, website, identity, identities);
     const taskSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(9000)]);
-    const facts = [], tables = [], seen = new Set([website]);
+    const facts = [], tables = [], graphs = [], seen = new Set([website]);
     let failed = false, read = false;
     const queue = [website];
     while (queue.length && !taskSignal.aborted) {
@@ -57,6 +68,7 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now } 
         if (document.url.origin !== new URL(website).origin) throw Error('Website redirected outside source');
         read = true;
         const publication = visitorPublication(document);
+        if (publication.offerGraph) graphs.push(publication.offerGraph);
         for (const fact of publication.facts) if (!facts.some(previous => previous.text === fact.text) && facts.length < 3) facts.push(fact);
         for (const table of publication.ticketTables ?? []) if (tables.length < 2 && !tables.some(previous =>
           JSON.stringify([previous.title, previous.headers, previous.rows, previous.notes]) === JSON.stringify([table.title, table.headers, table.rows, table.notes]))) tables.push(table);
@@ -67,7 +79,8 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now } 
     const value = { website, state: !read ? 'unavailable' : failed || taskSignal.aborted ? 'incomplete' : 'checked', checkedAt: now(), facts,
       ...(tables.length && { ticketTables: tables }) };
     if (cache.size >= 200) cache.delete(cache.keys().next().value);
-    cache.set(website, { value, expires: now() + (value.state === 'checked' ? 600000 : 60000) });
-    return value;
+    const entry = { value, graphs, expires: now() + (value.state === 'checked' ? 600000 : 60000) };
+    cache.set(website, entry);
+    return project(entry, website, identity, identities);
   };
 }

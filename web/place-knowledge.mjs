@@ -19,13 +19,14 @@ export function renderPlaceKnowledge(element, place, language) {
       const fallbackHeaders = language === 'ru' ? ['Категория посетителей', 'Цена из публикации'] : ['Visitor category', 'Published price'];
       const noSourceHeaders = entry.table.headers.every(header => !header);
       entry.table.headers.forEach((value, index) => { const cell = document.createElement('th'); cell.scope = 'col';
-        if (noSourceHeaders) cell.lang = language;
+        if (entry.labelsLanguage || noSourceHeaders) cell.lang = entry.labelsLanguage || language;
         cell.textContent = value || (noSourceHeaders ? fallbackHeaders[index] : ''); heading.append(cell); });
       head.append(heading); table.append(head);
       const body = document.createElement('tbody');
-      for (const row of entry.table.rows) {
+      for (const [rowIndex, row] of entry.table.rows.entries()) {
         const line = document.createElement('tr');
-        row.forEach((value, index) => { const cell = document.createElement(index ? 'td' : 'th'); if (!index) cell.scope = 'row'; cell.textContent = value; line.append(cell); });
+        row.forEach((value, index) => { const cell = document.createElement(index ? 'td' : 'th'); if (!index) { cell.scope = 'row'; if (entry.labelsLanguage) cell.lang = entry.labelsLanguage; }
+          else if (entry.valueLanguages?.[rowIndex]) cell.lang = entry.valueLanguages[rowIndex]; cell.textContent = value; line.append(cell); });
         body.append(line);
       }
       table.append(body); scroll.append(table); figure.append(scroll);

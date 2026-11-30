@@ -84,6 +84,8 @@ export function createStopRefresh({ query = overpassQuery, readPage = page, now 
             { state: 'checked', checkedAt, hours: typeof tags.opening_hours === 'string' && tags.opening_hours.length <= 2000 ? tags.opening_hours : null,
               visitorInfo: visitorInfoFromTags(tags, url, checkedAt),
               website: visitorWebsite(tags.website) || visitorWebsite(tags['contact:website']),
+              identity: { source: url, names: [tags.name, tags['name:en'], tags['name:ru']].filter(value => typeof value === 'string' && value.trim() && value.length <= 500),
+                ...(/^Q[1-9]\d*$/.test(tags.wikidata) && { wikidata: tags.wikidata }) },
               availability: ['no', 'private'].includes(tags.access) || tags.disused === 'yes' || tags.abandoned === 'yes' || tags['disused:amenity'] || tags['abandoned:amenity'] ? 'closed' : 'available' };
           save(url, value, value.state === 'checked' ? 300000 : 60000);
         }
@@ -99,14 +101,19 @@ export function createStopRefresh({ query = overpassQuery, readPage = page, now 
     async function visitorWorker() {
       while (nextWebsite < websites.length) {
         const website = websites[nextWebsite++];
-        try { visitorSignal.throwIfAborted(); publications.set(website, await readVisitor(website, { signal: visitorSignal })); }
+        const identities = [...results.values()].filter(value => value.website === website && value.identity).map(value => value.identity);
+        try { visitorSignal.throwIfAborted(); publications.set(website, await readVisitor(website, { signal: visitorSignal, identities })); }
         catch { signal?.throwIfAborted(); publications.set(website, { website, state: 'unavailable', checkedAt: now(), facts: [] }); }
       }
     }
     await Promise.all([visitorWorker(), visitorWorker()]);
     for (const [key, value] of results) if (value.state === 'checked') {
       const publication = publications.get(value.website);
-      results.set(key, { ...value, officialInfo: publication ? { ...publication, source: request.items.find(item => item.key === key).url } : null });
+      const { identity, ...record } = value;
+      const { ticketOffersBySource, ...snapshot } = publication ?? {};
+      const offers = ticketOffersBySource?.get(identity?.source);
+      results.set(key, { ...record, officialInfo: publication ? { ...snapshot, source: request.items.find(item => item.key === key).url,
+        ...(offers?.length && { ticketOffers: offers }) } : null });
     }
     const urls = [...new Set(request.items.filter(item => item.type === 'event').map(item => item.url))];
     for (let at = 0; at < urls.length; at += 2) {

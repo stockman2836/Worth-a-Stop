@@ -1,6 +1,25 @@
 import { validSourceUrl } from './stop-verification.mjs';
 
 const plainText = (value, limit) => typeof value === 'string' && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value);
+export const ticketOfferFields = ['category', 'validFrom', 'validThrough', 'priceValidUntil', 'availabilityStarts', 'availabilityEnds', 'availability', 'valueAddedTaxIncluded'];
+export const ticketAvailability = ['InStock', 'SoldOut', 'OutOfStock', 'LimitedAvailability', 'PreOrder', 'PreSale', 'Discontinued', 'InStoreOnly', 'OnlineOnly', 'BackOrder', 'Reserved'];
+export function validTicketDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))?)?$/.test(value)) return false;
+  const day = value.slice(0, 10), date = new Date(day + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+}
+export function validTicketOffer(offer, source) {
+  return Boolean(offer && offer.place === source && plainText(offer.name, 160) && offer.name.trim() &&
+    typeof offer.price === 'string' && /^\d{1,9}(?:\.\d{1,4})?$/.test(offer.price) && /^[A-Z]{3}$/.test(offer.currency) &&
+    plainText(offer.description, 400) && validSourceUrl(offer.url) &&
+    typeof offer.language === 'string' && /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(offer.language) &&
+    Array.isArray(offer.conditions) && offer.conditions.length <= ticketOfferFields.length &&
+    new Set(offer.conditions.map(condition => condition?.field)).size === offer.conditions.length &&
+    offer.conditions.every(condition => condition && ticketOfferFields.includes(condition.field) && plainText(condition.value, 400) && condition.value.trim() &&
+      (condition.field === 'category' || condition.field === 'availability' && ticketAvailability.includes(condition.value) ||
+       condition.field === 'valueAddedTaxIncluded' && ['true', 'false'].includes(condition.value) ||
+       !['category', 'availability', 'valueAddedTaxIncluded'].includes(condition.field) && validTicketDate(condition.value))));
+}
 export function validTicketTable(table) {
   return Boolean(table && plainText(table.title, 200) && table.title.trim() &&
     Array.isArray(table.headers) && table.headers.length >= 2 && table.headers.length <= 6 && table.headers.every(value => plainText(value, 160)) &&
@@ -30,5 +49,7 @@ export function validOfficialVisitorInfo(value, source) {
       typeof fact.language === 'string' && /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(fact.language) &&
       validSourceUrl(fact.url) && new URL(fact.url).origin === new URL(value.website).origin) &&
     (value.ticketTables === undefined || Array.isArray(value.ticketTables) && value.ticketTables.length <= 2 &&
-      value.ticketTables.every(table => validTicketTable(table) && new URL(table.url).origin === new URL(value.website).origin)));
+      value.ticketTables.every(table => validTicketTable(table) && new URL(table.url).origin === new URL(value.website).origin)) &&
+    (value.ticketOffers === undefined || Array.isArray(value.ticketOffers) && value.ticketOffers.length <= 6 &&
+      value.ticketOffers.every(offer => validTicketOffer(offer, source) && new URL(offer.url).origin === new URL(value.website).origin)));
 }

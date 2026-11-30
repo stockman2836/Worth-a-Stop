@@ -25,6 +25,8 @@ test('sourced facts stay collapsed, survive RU/EN saves and update only after re
           checkedAt:Date.now()-100,hours:'24/7',availability:'available',visitorInfo:mode==='clear'?null:{source:item.url,checkedAt:Date.now()-100,fee:'no',reservation:'required'},
           officialInfo:mode==='clear'?null:{source:item.url,website:'https://gallery.example/',checkedAt:Date.now()-100,state:mode==='fail'?'unavailable':'checked',
             facts:mode==='fail'?[]:[{text:'Admission tickets cost €25; advance booking is required.',language:'en',url:'https://gallery.example/tickets'}],
+            ticketOffers:mode==='fail'?[]:[{place:item.url,name:'Adult admission ticket',description:'Adults aged 18+. Special exhibitions cost extra.',price:'20.00',currency:'EUR',
+              conditions:[{field:'availability',value:'SoldOut'},{field:'valueAddedTaxIncluded',value:'false'}],language:'en',url:'https://gallery.example/tickets#adult'}],
             ticketTables:mode==='fail'?[]:[{title:'Admission tickets — 2030',headers:['Visitor','Online (€)','At the door (€)'],rows:[['Adults 18+','20','25'],['Children under 6','Free','Free']],
               notes:['Valid on the booked day only. Temporary exhibitions cost extra.'],language:'en',url:'https://gallery.example/tickets'}]}}))});
         if(address.startsWith('https://tiles.openfreemap.org/styles/'))return Response.json({version:8,sources:{},layers:[{id:'background',type:'background'}]});
@@ -57,11 +59,13 @@ test('sourced facts stay collapsed, survive RU/EN saves and update only after re
       check(refresh.textContent.includes('бесплатный')&&refresh.textContent.includes('обязательное'),'Reviewed changes should include fee and booking facts');
       check(refresh.textContent.includes('€25')&&!knowledge().textContent.includes('€25'),'Official website quotes must be reviewed before saving');
       check(refresh.querySelector('table')&&refresh.textContent.includes('Children under 6'),'The source review must show complete visitor pricing rows');
+      check(refresh.textContent.includes('20.00 EUR')&&refresh.textContent.includes('Распродано'),'Structured offers should be reviewed with their published price and status');
       refresh.querySelector('.apply-stop-refresh').click();check(knowledge().textContent.includes('бесплатный'),'Saving should update visitor facts');
       mount('ru');await wait(()=>knowledge()?.textContent.includes('бесплатный'));
       check(!knowledge().textContent.includes('указан платный вход.'),'An older city catalogue must not overwrite a newer confirmed fact');
       check(knowledge().textContent.includes('€25')&&knowledge().querySelector('a[href="https://gallery.example/tickets"]'),'Official quotes and exact source links should survive RU reload');
       check(knowledge().querySelector('tbody tr:nth-child(2)').textContent.includes('Children under 6')&&knowledge().textContent.includes('Temporary exhibitions cost extra'),'Tables must retain child eligibility and admission qualifications across reloads');
+      check(knowledge().textContent.includes('20.00 EUR')&&knowledge().textContent.includes('Распродано'),'Structured ticket snapshots must survive RU reload');
       mount('en');await wait(()=>knowledge()?.textContent.includes('€25'));
       check(knowledge().textContent.includes('Website listed in OSM'),'English attribution should explain how the website was selected');
       root().querySelector('.walk-tools').open=true;let failedRefresh=root().querySelector('.stop-refresh');failedRefresh.open=true;mode='fail';

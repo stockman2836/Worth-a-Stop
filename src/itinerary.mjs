@@ -29,6 +29,10 @@ export function itineraryStop(item, type) {
     ...(type === 'place' && validOfficialVisitorInfo(item.officialInfo, url.href) && { officialInfo: {
       source: url.href, website: item.officialInfo.website, state: item.officialInfo.state, checkedAt: item.officialInfo.checkedAt,
       facts: item.officialInfo.facts.map(({ text, language, url }) => ({ text, language, url })),
+      ...(item.officialInfo.ticketOffers?.length && { ticketOffers: item.officialInfo.ticketOffers.map(offer => ({
+        place: url.href, name: offer.name, description: offer.description, price: offer.price, currency: offer.currency,
+        conditions: offer.conditions.map(({ field, value }) => ({ field, value })), language: offer.language, url: offer.url,
+      })) }),
       ...(item.officialInfo.ticketTables?.length && { ticketTables: item.officialInfo.ticketTables.map(table => ({
         title: table.title, headers: [...table.headers], rows: table.rows.map(row => [...row]), notes: [...table.notes], language: table.language, url: table.url,
       })) }),

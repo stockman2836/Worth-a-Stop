@@ -52,7 +52,7 @@ export async function refreshSelectedStops(stops, timeZone, { signal, fetchRespo
         // A partial crawl can introduce quotes when none were saved; it cannot
         // replace an earlier snapshot with fewer pages or relabel its date.
         if (publication === null || publication.state === 'checked' || publication.state === 'incomplete' && !stop.officialInfo &&
-            (publication.facts.length || publication.ticketTables?.length)) changed.officialInfo = publication;
+            (publication.facts.length || publication.ticketTables?.length || publication.ticketOffers?.length)) changed.officialInfo = publication;
       }
       if (pauseVenue(stop)) changed[stop.pauseKind === 'rest' ? 'restVenue' : 'mealVenue'] = { ...pauseVenue(stop), hours: check.hours };
     }
@@ -62,7 +62,8 @@ export async function refreshSelectedStops(stops, timeZone, { signal, fetchRespo
       stop.end !== next.end || (stop.verification?.availability ?? 'unknown') !== info.availability ||
       stop.visitorInfo?.fee !== next.visitorInfo?.fee || stop.visitorInfo?.reservation !== next.visitorInfo?.reservation ||
       JSON.stringify(stop.officialInfo?.facts) !== JSON.stringify(next.officialInfo?.facts) ||
-      JSON.stringify(stop.officialInfo?.ticketTables) !== JSON.stringify(next.officialInfo?.ticketTables) || stop.officialInfo?.website !== next.officialInfo?.website });
+      JSON.stringify(stop.officialInfo?.ticketTables) !== JSON.stringify(next.officialInfo?.ticketTables) ||
+      JSON.stringify(stop.officialInfo?.ticketOffers) !== JSON.stringify(next.officialInfo?.ticketOffers) || stop.officialInfo?.website !== next.officialInfo?.website });
     return next;
   });
   return { stops: updated, rows, duplicate: new Set(updated.map(stop => stop.id)).size !== updated.length };

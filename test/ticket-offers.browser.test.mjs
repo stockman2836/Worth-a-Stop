@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { browserHarness } from '../test-support/browser.mjs';
+import { createStopRefresh } from '../src/stop-refresh-source.mjs';
+
+test('identity-bound structured offers render RU/EN prices, qualifications and source-only stock without executing source text',
+  { skip: !process.env.CHROME_BIN, timeout: 30000 }, async t => {
+    const source = 'https://www.openstreetmap.org/node/31', website = 'https://gallery.example/';
+    const data = { '@context': 'https://schema.org', '@graph': [
+      { '@id': '#museum', '@type': 'Museum', name: 'Gallery', url: website, sameAs: 'https://www.wikidata.org/wiki/Q31', offers: [{ '@id': '#adult' }, { '@id': '#child' }] },
+      { '@id': '#adult', '@type': 'Offer', name: 'Adult admission ticket', price: '20.00', priceCurrency: 'EUR', validFrom: '2030-01-01', validThrough: '2030-03-31',
+        valueAddedTaxIncluded: false, availability: { '@id': 'https://schema.org/SoldOut' }, description: 'Adults aged 18+. Special exhibitions cost extra. <img src=x onerror="window.injected=true">', url: website + 'tickets#adult' },
+      { '@id': '#child', '@type': 'Offer', name: 'Child admission ticket', price: 0, priceCurrency: 'EUR', category: 'Children under 6 with an adult', url: website + 'tickets#child' },
+    ] };
+    const server = createStopRefresh({ query: async () => [{ type: 'node', id: 31, tags: { name: 'Gallery', website, wikidata: 'Q31', opening_hours: '24/7' } }],
+      readPage: async () => ({ url: new URL(website), html: '<html lang="en"><script type="application/ld+json">' + JSON.stringify(data) + '</script></html>' }) });
+    const response = await server({ timeZone: 'UTC', items: [{ key: '0', type: 'osm', url: source }] });
+    const info = response.checks[0].officialInfo;
+    const { evaluate, call, errors } = await browserHarness(t);
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`(async()=>{
+      const {renderPlaceKnowledge}=await import('/place-knowledge.mjs'),{itineraryStop}=await import('/itinerary.mjs');
+      const stop=itineraryStop({name:'Gallery',url:${JSON.stringify(source)},officialInfo:${JSON.stringify(info)}},'place');
+      const details=document.createElement('details');renderPlaceKnowledge(details,stop,'ru');details.open=true;
+      const host=document.createElement('section');host.className='city-workspace';host.style.maxWidth='26rem';host.append(details);
+      document.querySelector('#results').replaceChildren(host);document.body.classList.add('workspace-active');
+      const check=(ok,message)=>{if(!ok)throw Error(message);};
+      check(details.querySelectorAll('table').length===2,'Adult and child tickets must remain separate');
+      check(details.textContent.includes('20.00 EUR')&&details.textContent.includes('0 EUR'),'Published amounts must retain exact currency and precision');
+      check(details.textContent.includes('Распродано')&&details.textContent.includes('Налог включён (по публикации)'),'Published stock and VAT must have readable Russian labels');
+      check(details.textContent.includes('2030-03-31')&&details.textContent.includes('Children under 6 with an adult'),'Dates and child eligibility must remain published data');
+      check(details.querySelector('thead th').lang==='ru'&&details.querySelector('table').lang==='en','Generated field labels and source values need distinct language tags');
+      check([...details.querySelectorAll('td')].find(cell=>cell.textContent==='Распродано').lang==='ru','Translated stock labels must have their actual spoken language');
+      check(details.querySelector('a').href==='https://gallery.example/tickets#adult','Offer-specific source links must be retained');
+      check(!details.querySelector('img')&&!window.injected,'Schema descriptions must be rendered as text');
+      check(!details.textContent.includes('не найдены поддерживаемые'),'Offer-only pages must not be labelled empty');
+      renderPlaceKnowledge(details,stop,'en');
+      check(details.open&&details.textContent.includes('Sold out')&&details.textContent.includes('Tax included (as published)'),'English labels must work after switching language');
+      check(details.textContent.includes('applicability')||details.textContent.includes('Applicability'),'Source dates must not imply applicability to the trip');
+      details.scrollIntoView({block:'start'});
+    })()`);
+    await mkdir('.cache', { recursive: true });
+    const screenshot = await call('Page.captureScreenshot', { format: 'png' });
+    await writeFile('.cache/ticket-offers.png', Buffer.from(screenshot.data, 'base64'));
+    await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    assert.equal(await evaluate(`(()=>{const node=document.querySelector('.place-knowledge');return node.getBoundingClientRect().right<=innerWidth&&node.scrollWidth<=node.clientWidth;})()`), true);
+    assert.deepEqual(errors, []);
+  });

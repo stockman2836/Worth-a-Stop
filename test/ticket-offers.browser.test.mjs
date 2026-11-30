@@ -8,10 +8,15 @@ test('identity-bound structured offers render RU/EN prices, qualifications and s
   { skip: !process.env.CHROME_BIN, timeout: 30000 }, async t => {
     const source = 'https://www.openstreetmap.org/node/31', website = 'https://gallery.example/';
     const data = { '@context': 'https://schema.org', '@graph': [
-      { '@id': '#museum', '@type': 'Museum', name: 'Gallery', url: website, sameAs: 'https://www.wikidata.org/wiki/Q31', offers: [{ '@id': '#adult' }, { '@id': '#child' }] },
-      { '@id': '#adult', '@type': 'Offer', name: 'Adult admission ticket', price: '20.00', priceCurrency: 'EUR', validFrom: '2030-01-01', validThrough: '2030-03-31',
-        valueAddedTaxIncluded: false, availability: { '@id': 'https://schema.org/SoldOut' }, description: 'Adults aged 18+. Special exhibitions cost extra. <img src=x onerror="window.injected=true">', url: website + 'tickets#adult' },
-      { '@id': '#child', '@type': 'Offer', name: 'Child admission ticket', price: 0, priceCurrency: 'EUR', category: 'Children under 6 with an adult', url: website + 'tickets#child' },
+      { '@id': '#museum', '@type': ['Museum', 'Organization'], name: 'Gallery', url: website, sameAs: 'https://www.wikidata.org/wiki/Q31' },
+      { '@id': website + 'tickets', '@type': 'ItemPage', about: { '@id': '#museum' }, mainEntity: { '@id': '#adultTicket' } },
+      { '@id': '#adultTicket', '@type': 'Product', name: 'Gallery admission ticket', offers: { '@id': '#adult' }, url: website + 'tickets#adult',
+        description: 'Adults aged 18+. Special exhibitions cost extra. <img src=x onerror="window.injected=true">' },
+      { '@id': '#adult', '@type': 'Offer', itemOffered: { '@id': '#adultTicket' }, name: 'Adult', price: '20.00', priceCurrency: 'EUR', validFrom: '2030-01-01', validThrough: '2030-03-31',
+        valueAddedTaxIncluded: false, availability: { '@id': 'https://schema.org/SoldOut' } },
+      { '@id': '#childTicket', '@type': 'Service', name: 'Child admission ticket', serviceType: 'Admission to the permanent collection', provider: { '@id': '#museum' },
+        offers: { '@id': '#child' }, category: 'Children under 6 with an adult', url: website + 'tickets#child' },
+      { '@id': '#child', '@type': 'Offer', itemOffered: { '@id': '#childTicket' }, price: 0, priceCurrency: 'EUR' },
     ] };
     const server = createStopRefresh({ query: async () => [{ type: 'node', id: 31, tags: { name: 'Gallery', website, wikidata: 'Q31', opening_hours: '24/7' } }],
       readPage: async () => ({ url: new URL(website), html: '<html lang="en"><script type="application/ld+json">' + JSON.stringify(data) + '</script></html>' }) });
@@ -28,6 +33,7 @@ test('identity-bound structured offers render RU/EN prices, qualifications and s
       document.querySelector('#results').replaceChildren(host);document.body.classList.add('workspace-active');
       const check=(ok,message)=>{if(!ok)throw Error(message);};
       check(details.querySelectorAll('table').length===2,'Adult and child tickets must remain separate');
+      check(details.textContent.includes('Gallery admission ticket — Adult')&&details.textContent.includes('Admission to the permanent collection'),'Product titles and Service scope must survive source parsing and rendering');
       check(details.textContent.includes('20.00 EUR')&&details.textContent.includes('0 EUR'),'Published amounts must retain exact currency and precision');
       check(details.textContent.includes('Распродано')&&details.textContent.includes('Налог включён (по публикации)'),'Published stock and VAT must have readable Russian labels');
       check(details.textContent.includes('2030-03-31')&&details.textContent.includes('Children under 6 with an adult'),'Dates and child eligibility must remain published data');

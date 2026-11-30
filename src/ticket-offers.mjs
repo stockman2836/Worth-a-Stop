@@ -10,6 +10,8 @@ const canonical = value => {
 };
 const placeTypes = ['Museum', 'TouristAttraction', 'LandmarksOrHistoricalBuildings', 'CivicStructure', 'Place', 'Park', 'Zoo', 'Aquarium', 'ArtGallery'];
 const admission = /ticket|admission|entrance|билет|вход|bigliett|billet|eintritt|entradas?/iu;
+const entryPurpose = /\badmission\b|\bentrance\b|\bentry\s+ticket|входн|вход\s+в|bigliett.*ingresso|billet.*entr[eé]e|eintritt|entradas?/iu;
+const otherPurpose = /souvenir|merchandise|ticket[ -]*holder|gift[ -]*shop|\b(?:guidebook|postcard|poster|magnet)\b|guided[ -]*tour|walking[ -]*tour|сувенир|держател|экскурс|путеводител|открытк|плакат|магнит|visita guidata|visite guidée|führung|visita guiada/iu;
 const unsupportedTerms = ['addOn', 'eligibleCustomerType', 'eligibleDuration', 'eligibleQuantity', 'eligibleRegion', 'ineligibleRegion', 'eligibleTransactionVolume', 'advanceBookingRequirement',
   'referenceQuantity', 'billingDuration', 'billingIncrement', 'unitCode', 'unitText', 'priceComponentType', 'priceType', 'minPrice', 'maxPrice', 'lowPrice', 'highPrice',
   'additionalProperty', 'audience', 'typicalAgeRange', 'termsOfService', 'hasMerchantReturnPolicy'];
@@ -54,20 +56,58 @@ export function ticketOffers(graph, identity, website) {
   const names = new Set((identity.names ?? []).map(name => name.normalize('NFKC').toLowerCase().trim()));
   function matches(value) {
     const node = resolve(value);
-    if (!node || !placeTypes.some(name => type(node, name)) || ['Product', 'Event', 'Service', 'Trip'].some(name => type(node, name))) return false;
+    const isPlace = node && placeTypes.some(name => type(node, name));
+    if (!node || !(isPlace || type(node, 'Organization')) || ['Product', 'Event', 'Service', 'Trip'].some(name => type(node, name))) return false;
     const same = list(node.sameAs).map(value => typeof value === 'string' ? value : value && typeof value === 'object' && Object.keys(value).length === 1 ? value['@id'] : null)
       .filter(value => typeof value === 'string');
     if (same.some(value => /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/[1-9]\d*$/.test(value) && value !== identity.source)) return false;
     const qids = same.map(value => /^https?:\/\/(?:www\.)?wikidata\.org\/(?:wiki|entity)\/(Q[1-9]\d*)$/.exec(value)?.[1]).filter(Boolean);
     if (identity.wikidata && qids.some(id => id !== identity.wikidata)) return false;
     if (same.includes(identity.source) || identity.wikidata && qids.includes(identity.wikidata)) return true;
-    return typeof node.name === 'string' && names.has(node.name.normalize('NFKC').toLowerCase().trim()) &&
+    // Organizations can represent a museum operator, but require an explicit
+    // mapped ID. A brand name and shared home page do not identify a venue.
+    return isPlace && typeof node.name === 'string' && names.has(node.name.normalize('NFKC').toLowerCase().trim()) &&
       [node.url, node['@id']].some(value => typeof value === 'string' && canonical(key(value, base)) === canonical(website));
   }
-  function parse(value) {
+  const placeNodes = graph.nodes.filter(node => (placeTypes.some(name => type(node, name)) || type(node, 'Organization')) && !['Product', 'Service', 'Event', 'Trip'].some(name => type(node, name)));
+  const attached = new Set(placeNodes.filter(matches).flatMap(node => list(node.offers).map(resolve).filter(Boolean)));
+  const wrapperCache = new Map();
+  const sameNode = (left, right) => { const node = resolve(left);return Boolean(node && node === resolve(right)); };
+  const pageReference = (value, page) => typeof value === 'string' ? key(value, base) === key(page['@id'] ?? page.url ?? base, base) : sameNode(value, page);
+  function supportedWrapper(value) {
+    const node = resolve(value);
+    if (!node) return null;
+    if (wrapperCache.has(node)) return wrapperCache.get(node) ? node : null;
+    wrapperCache.set(node, false);
+    if (!(type(node, 'Product') || type(node, 'Service')) || ['Event', 'Trip', 'TouristTrip', 'ProductGroup'].some(name => type(node, name)) ||
+        [...unsupportedTerms, 'price', 'priceCurrency', 'priceSpecification', 'businessFunction'].some(field => node[field] !== undefined)) return null;
+    const purpose = [node.name, node.description, node.category, node.serviceType].filter(value => typeof value === 'string').join(' ');
+    if (!text(node.name) || !entryPurpose.test(purpose) || otherPurpose.test(purpose)) return null;
+    if (node.serviceType !== undefined && typeof node.serviceType !== 'string') return null;
+    if (node.url !== undefined && (typeof node.url !== 'string' || !visitorWebsite(key(node.url, base)) ||
+        new URL(key(node.url, base)).protocol !== 'https:' || new URL(key(node.url, base)).origin !== new URL(website).origin)) return null;
+    // A provider or area referring elsewhere contradicts a page-level match.
+    if (type(node, 'Service') && ['provider', 'areaServed'].some(field => node[field] !== undefined &&
+        (list(node[field]).length !== 1 || !matches(list(node[field])[0])))) return null;
+    const owners = placeNodes.filter(place => list(place.offers).some(value => sameNode(resolve(value)?.itemOffered, node)));
+    if (owners.some(place => !matches(place))) return null;
+    let linked = owners.length > 0 || type(node, 'Service') && node.provider !== undefined;
+    const pages = graph.nodes.filter(page => (type(page, 'WebPage') || type(page, 'ItemPage')) &&
+      (list(page.mainEntity).some(value => sameNode(value, node)) || list(node.mainEntityOfPage).some(value => pageReference(value, page))));
+    for (const page of pages) {
+      const about = list(page.about), main = list(page.mainEntity);
+      const address = key(page.url ?? page['@id'] ?? base, base);
+      if (!address || !visitorWebsite(address) || new URL(address).origin !== new URL(website).origin ||
+          main.length > 1 || main.length === 1 && !sameNode(main[0], node) || about.length !== 1 || !matches(about[0])) return null;
+      linked = true;
+    }
+    wrapperCache.set(node, Boolean(linked));return linked ? node : null;
+  }
+  function parse(value, wrapper = null) {
     const offer = resolve(value);
     if (!offer || !type(offer, 'Offer') || type(offer, 'AggregateOffer') || unsupportedTerms.some(field => offer[field] !== undefined)) return null;
-    if (offer.itemOffered !== undefined && (Array.isArray(offer.itemOffered) || !matches(offer.itemOffered))) return null;
+    if (offer.itemOffered !== undefined && (Array.isArray(offer.itemOffered) ||
+        !(matches(offer.itemOffered) || wrapper && sameNode(offer.itemOffered, wrapper)))) return null;
     if (offer.businessFunction !== undefined && !['http://purl.org/goodrelations/v1#Sell', 'https://purl.org/goodrelations/v1#Sell'].includes(offer.businessFunction)) return null;
     const specs = list(offer.priceSpecification);
     if (specs.length > 1) return null;
@@ -77,12 +117,18 @@ export function ticketOffers(graph, identity, website) {
     const price = offer.price ?? spec?.price, currency = offer.priceCurrency ?? spec?.priceCurrency;
     if (spec && (offer.price !== undefined && String(offer.price) !== String(spec.price) ||
         offer.priceCurrency !== undefined && offer.priceCurrency !== spec.priceCurrency)) return null;
-    const name = text(offer.name), description = text(offer.description) ?? '';
+    const titles = [...new Set([wrapper?.name, offer.name].filter(value => value !== undefined).map(text))];
+    const descriptions = [...new Set([wrapper?.description, wrapper?.serviceType, offer.description].filter(value => value !== undefined).map(text))];
+    if (titles.some(value => value === undefined) || descriptions.some(value => value === undefined)) return null;
+    const name = titles.join(' — '), description = descriptions.join(' ');
+    if (wrapper && otherPurpose.test([name, description, offer.category].filter(value => typeof value === 'string').join(' '))) return null;
     if (!admission.test([name, description, offer.category].filter(value => typeof value === 'string').join(' '))) return null;
     const conditions = [];
     for (const field of ticketOfferFields) {
-      if (offer[field] !== undefined && spec?.[field] !== undefined && offer[field] !== spec[field]) return null;
-      let value = offer[field] ?? spec?.[field];
+      const values = [...new Set([wrapper?.[field], spec?.[field], offer[field]].filter(value => value !== undefined))];
+      if (values.length > 1 && field !== 'category') return null;
+      if (field === 'category' && values.some(value => typeof value !== 'string')) return null;
+      let value = field === 'category' && values.length ? values.join(' · ') : values[0];
       if (value === undefined) continue;
       if (field === 'valueAddedTaxIncluded') { if (typeof value !== 'boolean') return null; value = String(value); }
       else if (field === 'availability') {
@@ -93,17 +139,27 @@ export function ticketOffers(graph, identity, website) {
       if (typeof value !== 'string') return null;
       conditions.push({ field, value: text(value) });
     }
-    const url = offer.url === undefined ? base : key(offer.url, base);
+    const url = offer.url === undefined ? wrapper?.url === undefined ? base : key(wrapper.url, base) : key(offer.url, base);
     if (!url || !visitorWebsite(url) || new URL(url).protocol !== 'https:' || new URL(url).origin !== new URL(website).origin) return null;
     const result = { place: identity.source, name, description, price: typeof price === 'number' || typeof price === 'string' ? String(price) : null,
       currency, conditions, language: graph.language, url };
     return validTicketOffer(result, identity.source) ? result : null;
   }
   const result = [], seen = new Set();
-  function add(value) { const offer = parse(value), id = JSON.stringify(offer); if (offer && !seen.has(id) && result.length < 6) { seen.add(id);result.push(offer); } }
+  const wrapperOwners = new Map();
+  for (const node of graph.nodes.filter(node => type(node, 'Product') || type(node, 'Service'))) for (const value of list(node.offers)) {
+    const offer = resolve(value);if (!offer) continue;
+    if (!wrapperOwners.has(offer)) wrapperOwners.set(offer, new Set());wrapperOwners.get(offer).add(node);
+  }
   for (const node of graph.nodes) {
-    if (matches(node)) for (const offer of list(node.offers)) add(offer);
-    else if (type(node, 'Offer') && node.itemOffered !== undefined && matches(node.itemOffered)) add(node);
+    if (!type(node, 'Offer')) continue;
+    const wrappers = new Set(wrapperOwners.get(node) ?? []), item = resolve(node.itemOffered);
+    if (item && (type(item, 'Product') || type(item, 'Service'))) wrappers.add(item);
+    if (wrappers.size > 1) continue;
+    const wrapper = wrappers.size ? supportedWrapper([...wrappers][0]) : null;
+    if (wrappers.size && !wrapper || !wrapper && !attached.has(node) && !matches(node.itemOffered)) continue;
+    const offer = parse(node, wrapper), id = JSON.stringify(offer);
+    if (offer && !seen.has(id) && result.length < 6) { seen.add(id);result.push(offer); }
   }
   return result;
 }

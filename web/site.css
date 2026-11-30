@@ -643,6 +643,8 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 .city-workspace .remaining-day > summary { color: var(--accent); }
 .city-workspace .remaining-day p, .city-workspace .remaining-day button, .city-workspace .remaining-day label { font-size: .875rem; }
 #results .remaining-day .replan-remaining, #results .remaining-day .apply-remaining { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.city-workspace .visit-tip, .auto-plan-preview .visit-tip { padding: .65rem .8rem; border-radius: .6rem; border-left: 3px solid var(--warm); background: var(--warning-bg); color: var(--secondary); font-size: .875rem; line-height: 1.6; }
+.visit-tip a { color: inherit; text-underline-offset: .15rem; }
 @media (max-width: 780px) {
   .trip-form .auto-plan-controls { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .quick-plan-exact-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }

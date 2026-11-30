@@ -10,6 +10,7 @@ import { pauseWindows, matchesPause, pauseVenue } from './planned-pause.mjs';
 import { mealOptionsPanel } from './meal-options-panel.mjs';
 import { unvisitedCandidates, unfinishedPause } from './remaining-day.mjs';
 import { planningRecommendations } from './planning-recommendations.mjs';
+import { renderVisitTip } from './visit-tip.mjs';
 
 const copy = {
   ru: { pace: 'Темп прогулки', paces: { relaxed: 'Спокойный', balanced: 'Обычный', active: 'Насыщенный' },
@@ -229,10 +230,10 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
     run.disabled = true; cancel.hidden = false; message.textContent = text.gathering; message.setAttribute('aria-busy', 'true');
     try {
       const candidates = unvisitedCandidates(await loadPlanCandidates(city, context.day, { signal: combined, storage }), context.stops);
-      const recommendedIds = await planningRecommendations(city, context, candidates, { language, pace: pace.value, interests }, { signal: combined });
+      const recommendations = await planningRecommendations(city, context, candidates, { language, pace: pace.value, interests }, { signal: combined });
       combined.throwIfAborted();
       const result = await generateDayPlan({ ...context, timeZone: city.timezone, pace: pace.value, interests, pause: pauseSettings,
-        ...candidates, recommendedIds, required: context.stops.filter(stop => stop.type === 'place' && stop.required && !stop.completed), fixed: pinnedPauses }, {
+        ...candidates, recommendations, required: context.stops.filter(stop => stop.type === 'place' && stop.required && !stop.completed), fixed: pinnedPauses }, {
         signal: combined, onProgress: progress => { if (active === controller) message.textContent = text.checking(progress.stops); },
       });
       if (active !== controller || signal.aborted) return;
@@ -273,6 +274,9 @@ export function autoPlanPanel(city, language, itinerary, timeline, storage, sign
             entry.variety && entry.stop.type === 'place' && text.variety,
             entry.interests.length && text.interestMatch + ': ' + entry.interests.map(id => text.interestNames[id]).join(', ')].filter(Boolean).join(' · ');
           item.append(time, link, reason); list.append(item);
+          const hint = document.createElement('p');
+          renderVisitTip(hint, entry.stop, entry, { day: context.day, timeZone: city.timezone, language, hours: entry.hours });
+          if (!hint.hidden) item.append(hint);
         }
         if (result.returnTrip) {
           const item = document.createElement('li'); item.className = 'auto-plan-return';

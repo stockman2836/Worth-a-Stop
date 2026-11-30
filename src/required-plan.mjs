@@ -2,6 +2,7 @@ import { arrivalTimes } from './arrival-times.mjs';
 import { visitOpeningState } from './opening-hours.mjs';
 import { withStartingPoint } from './starting-point.mjs';
 import { plannedPause, pauseVenue } from './planned-pause.mjs';
+import { visitPreferenceScore } from './visit-preferences.mjs';
 
 // First confirm every required visit, then insert optional visits into the gaps.
 // Both stages use the same full schedule check; neither can discard an anchor.
@@ -10,6 +11,9 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
   const required = candidates.filter(candidate => candidate.stop.required || candidate.mandatory);
   const optional = candidates.filter(candidate => !required.includes(candidate));
   const windows = Array.isArray(pauseOptions) ? pauseOptions : pauseOptions ? [pauseOptions] : [];
+  const hasTimePreferences = candidates.some(candidate => candidate.stop.visitPreference);
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(start);
+  const timingContext = { day, timeZone, start, end: returnDeadline };
   let attempts = 0, limited = false, conflict;
   const hoursCache = new Map();
   function hoursFor(stop, timing) {
@@ -112,11 +116,12 @@ export async function planRequiredVisits({ candidates, start, end, timeZone, ori
         const entry = plan.entries.find(entry => entry.stop.id === candidate.stop.id);
         const score = (entry.hours === 'fits' ? 12 : entry.hours === 'event' ? 24 : 0) +
           (candidate.interests.length ? 12 : 0) + (entry.variety ? 5 : 0) - plan.walkingMinutes * .2 -
-          (plan.finish - start) / 60000 * .05 - candidate.order * .01;
+          (plan.finish - start) / 60000 * .05 - candidate.order * .01 +
+          plan.entries.reduce((sum, entry) => sum + visitPreferenceScore(entry.stop, entry.visitStart, timingContext), 0);
         if (!best || score > best.score) best = { sequence: trial, result: plan, score };
       }
       // Prefer the first viable ranked candidate, choosing its best insertion.
-      if (best || limited) break;
+      if (best && !hasTimePreferences || limited) break;
     }
     if (!best) break;
     ({ sequence, result } = best);

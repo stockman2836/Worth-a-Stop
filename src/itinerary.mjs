@@ -4,6 +4,7 @@ import { itineraryMemory as memory } from './city-plan-state.mjs';
 import { validTerritory } from './territory.mjs';
 import { plannedPause, pauseVenue } from './planned-pause.mjs';
 import { verification } from './stop-verification.mjs';
+import { visitPeriods } from './visit-preferences.mjs';
 
 export function itineraryStop(item, type) {
   if (type === 'pause') return { ...plannedPause({ kind: item.pauseKind, start: item.start, end: item.end, duration: item.duration, key: item.pauseKey }, item.location, pauseVenue(item)),
@@ -21,6 +22,9 @@ export function itineraryStop(item, type) {
     names: item.names || {}, venue: item.venue || null, start, end, duration: null,
     hours: type === 'place' && typeof item.hours === 'string' ? item.hours : null, ...(location && { location }),
     ...(type === 'place' && item.required === true && { required: true }),
+    ...(type === 'place' && visitPeriods.includes(item.visitPreference?.period) && {
+      visitPreference: { period: item.visitPreference.period, category: typeof item.visitPreference.category === 'string' ? item.visitPreference.category.slice(0, 60) : '' },
+    }),
     ...(item.completed === true && { completed: true }),
     ...(verification(item.verification) && { verification: verification(item.verification) }),
     ...(type === 'place' && validTerritory(item.territory) && { territory: item.territory }) };

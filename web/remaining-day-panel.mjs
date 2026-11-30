@@ -5,6 +5,7 @@ import { placeName } from './place-name.mjs';
 import { withTripEndpoints } from './return-trip.mjs';
 import { iconLabel } from './icons.mjs';
 import { remainingAlternativesPanel } from './remaining-alternatives-panel.mjs';
+import { renderVisitTip } from './visit-tip.mjs';
 
 const copy = {
   ru: { title: 'Планы изменились? Пересобрать остаток дня', time: 'Продолжить с (местное время)', now: 'Сейчас', pick: 'Где я сейчас — выбрать на карте',
@@ -196,7 +197,9 @@ export function remainingDayPanel(city, language, itinerary, timeline, signal, g
         entry.stop.type === 'pause' && text.pause, text.walk(entry.walkingMinutes), entry.waiting > 0 && text.wait(entry.waiting),
         (entry.hours === 'fits' || entry.venueHours === 'fits') && text.fits,
         (entry.hours === 'unknown' || entry.venueHours === 'unknown') && text.unknown].filter(Boolean).join(' · ');
-      item.append(when, link, detail); list.append(item);
+      const tip = document.createElement('p');
+      renderVisitTip(tip, entry.stop, entry, { day, timeZone: city.timezone, language, hours: entry.hours });
+      item.append(when, link, detail); if (!tip.hidden) item.append(tip); list.append(item);
     }
     if (result.removed.length) {
       const heading = document.createElement('h4'); heading.textContent = text.removed;

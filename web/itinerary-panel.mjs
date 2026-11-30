@@ -17,6 +17,7 @@ import { withTripEndpoints } from './return-trip.mjs';
 import { eventLocation } from './event-location.mjs';
 import { assess } from './stop-order.mjs';
 import { sourceBlocked } from './stop-verification.mjs';
+import { renderVisitTip } from './visit-tip.mjs';
 
 const copy = {
   ru: { title: 'План дня', date: 'Дата плана', add: 'Добавить в план', empty: 'Добавьте места и события из подборки.',
@@ -292,6 +293,7 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       item.querySelector('.stop-visit').textContent = Number.isInteger(stop.duration) ? `${walkText.visit} · ${minutes.format(stop.duration)}` : '';
       if (currentStops[index].type === 'place' || pauseVenue(currentStops[index])) {
         const check = visitOpeningState(currentStops[index].hours, pauseVenue(currentStops[index]) ? time.visitStart : time.arrival, time.departure, city.timezone);
+        renderVisitTip(item.querySelector('.visit-tip'), stop, time, { day: activeDay, timeZone: city.timezone, language, hours: check.state });
         const warning = item.querySelector('.visit-hours');
         warning.dataset.state = check.state;
         if (check.state === 'fits') warning.textContent = text.fits;
@@ -317,6 +319,10 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
     const windowCheck = checkTripWindow(activeDay, startInput.value, endInput.value, city.timezone || 'UTC',
       Number.isFinite(finish) ? finish + (returnTrip?.bufferMinutes ?? 0) * 60000 : finish);
     windowStatus.dataset.state = windowCheck.state;
+    if (['overrun', 'end-before-start', 'invalid-time'].includes(windowCheck.state) || conflicts ||
+        times.some(time => time.reason || time.late) || currentStops.some(sourceBlocked)) {
+      for (const tip of list.querySelectorAll('.visit-tip')) tip.hidden = true;
+    }
     windowStatus.textContent = [windowCheck.state === 'fits' ? text.windowFits(windowCheck.minutes) :
       windowCheck.state === 'overrun' ? text.windowOverrun(windowCheck.minutes) :
       windowCheck.state === 'missing-start' ? text.windowStart : windowCheck.state === 'invalid-time' ? text.windowTime :
@@ -443,7 +449,8 @@ export function itineraryPanel(city, language, timeline, storage, signal, onExpl
       timing.className = 'stop-timing';
       const walk = document.createElement('p'); walk.className = 'stop-walk';
       const visit = document.createElement('p'); visit.className = 'stop-visit';
-      item.append(walk, visit, timing);
+      const tip = document.createElement('p'); tip.className = 'visit-tip'; tip.hidden = true;
+      item.append(walk, visit, timing, tip);
       const quickActions = document.createElement('div'); quickActions.className = 'stop-quick-actions';
       const go = button(walkText.go, () => selectStop(stop.id, true)); go.className = 'go-to-stop'; go.disabled = !stop.location;
       const skip = button(walkText.skip, () => {

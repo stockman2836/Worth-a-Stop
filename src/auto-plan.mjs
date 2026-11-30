@@ -9,6 +9,7 @@ import { validReturnTrip, returnStop } from './return-trip.mjs';
 import { pauseWindows, plannedPause } from './planned-pause.mjs';
 import { planRequiredVisits } from './required-plan.mjs';
 import { sourceBlocked } from './stop-verification.mjs';
+import { visitPeriods, visitPreferenceScore } from './visit-preferences.mjs';
 
 export const paces = { relaxed: { factor: 1.3, stops: 4, walk: 25 }, balanced: { factor: 1, stops: 6, walk: 35 }, active: { factor: .8, stops: 8, walk: 45 } };
 const visits = { museum: 75, gallery: 50, cathedral: 40, castle: 60, park: 35, garden: 35, viewpoint: 20, marketplace: 30 };
@@ -26,7 +27,7 @@ function distance(a, b) {
 }
 
 // Candidate preparation is independent of route feasibility and network calls.
-function prepareDayCandidates({ required, fixed, places, events, interests, origin, pace, start, end, recommendedIds }) {
+function prepareDayCandidates({ required, fixed, places, events, interests, origin, pace, start, end, recommendedIds, recommendations }) {
   const candidates = [], ids = new Set();
   let skippedEvents = 0;
   for (const item of required) {
@@ -64,20 +65,29 @@ function prepareDayCandidates({ required, fixed, places, events, interests, orig
       } catch { if (type === 'event') skippedEvents++; }
     }
   }
-  for (const candidate of candidates) candidate.preference = preference(candidate.stop.id);
+  for (const candidate of candidates) {
+    candidate.preference = preference(candidate.stop.id);
+    const advice = recommendations.find(value => value.id === candidate.stop.id);
+    if (candidate.stop.type === 'place' && advice) {
+      if (advice.preferredTime === 'any') delete candidate.stop.visitPreference;
+      else candidate.stop.visitPreference = { period: advice.preferredTime, category: candidate.category };
+    }
+  }
   const pool = [...candidates.filter(c => c.stop.type !== 'event' || c.mandatory), ...candidates.filter(c => c.stop.type === 'event' && !c.mandatory)
     .sort((a,b) => b.preference - a.preference || a.stop.start - b.stop.start).slice(0, 12)];
   if (recommendedIds.length) pool.sort((a, b) => b.preference - a.preference || a.order - b.order);
   return { pool, skippedEvents };
 }
 
-export async function generateDayPlan({ day, startTime, endTime, timeZone, pace = 'balanced', interests = [], origin = null, returnTrip = null, pause = null, required = [], fixed = [], places = [], events = [], recommendedIds = [] },
+export async function generateDayPlan({ day, startTime, endTime, timeZone, pace = 'balanced', interests = [], origin = null, returnTrip = null, pause = null, required = [], fixed = [], places = [], events = [], recommendedIds = [], recommendations = [] },
   { signal, fetchResponse = fetch, onProgress = () => {} } = {}) {
   const start = timeZone && localInstant(day, startTime, timeZone);
   const end = timeZone && localInstant(day, endTime, timeZone);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || !Object.hasOwn(paces, pace) ||
       !Array.isArray(interests) || interests.some(id => !interestIds.includes(id)) || !Array.isArray(required) || !Array.isArray(fixed) ||
       !Array.isArray(recommendedIds) || recommendedIds.length > 8 || recommendedIds.some(id => typeof id !== 'string' || id.length > 2200) ||
+      !Array.isArray(recommendations) || recommendations.length > 8 || recommendations.some(value => typeof value?.id !== 'string' ||
+        value.id.length > 2200 || !['any', ...visitPeriods].includes(value.preferredTime)) ||
       !validReturnTrip(returnTrip) || origin !== null && !eventLocation(origin?.latitude, origin?.longitude)) throw Error('Invalid planning options');
   const returnDeadline = returnTrip ? end - returnTrip.bufferMinutes * 60000 : end;
   if (returnDeadline <= start) throw Error('Invalid planning options');
@@ -91,7 +101,9 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
   const blocked = [...required, ...fixed].find(sourceBlocked);
   if (blocked) return { stops: [], entries: [], requiredConflict: { code: 'source-status', stop: blocked } };
   interests = normalizeInterests(interests);
-  const { pool, skippedEvents } = prepareDayCandidates({ required, fixed, places, events, interests, origin, pace, start, end, recommendedIds });
+  recommendedIds = [...new Set([...recommendations.map(value => value.id), ...recommendedIds])].slice(0, 8);
+  const timingContext = { day, timeZone, start, end: returnDeadline };
+  const { pool, skippedEvents } = prepareDayCandidates({ required, fixed, places, events, interests, origin, pace, start, end, recommendedIds, recommendations });
   const stops = [], entries = [], legs = [], categories = new Set(), routes = new Map();
   let checks = 0, failedRoutes = 0, limited = false, finalReturn, finalPause, visitCount = 0;
   async function legTo(from, to) {
@@ -148,7 +160,8 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
     }
     const walking = leg ? Math.ceil(leg.duration / 60) : 0;
     const variety = !categories.has(candidate.category);
-    const score = candidate.preference + (hours === 'fits' ? 12 : hours === 'event' ? 24 : 0) + (candidate.interests.length ? 12 : 0) + (variety ? 5 : 0) - walking * .2 - timing.waiting * .15 - candidate.order * .01;
+    const score = candidate.preference + visitPreferenceScore(candidate.stop, timing.visitStart, timingContext) +
+      (hours === 'fits' ? 12 : hours === 'event' ? 24 : 0) + (candidate.interests.length ? 12 : 0) + (variety ? 5 : 0) - walking * .2 - timing.waiting * .15 - candidate.order * .01;
     return { candidate, leg, timing, hours, walking, variety, score, back, tail, before, beforeTiming, bridge };
   }
   async function evaluate(candidate) {
@@ -171,7 +184,8 @@ export async function generateDayPlan({ day, startTime, endTime, timeZone, pace 
     const ranked = pool.filter(c => c.stop.type !== 'event' || c.stop.start >= now).map(c => ({ candidate: c,
       priority: (c.stop.type === 'event' ? 18 - (c.stop.start - now) / 600000 :
         visitOpeningState(c.stop.hours, now, now + c.stop.duration * 60000, timeZone).state === 'fits' ? 10 : 0) -
-        distance(point, c.stop.location) * 2 + c.preference + (c.interests.length ? 12 : 0) + (!categories.has(c.category) ? 2 : 0) }))
+        distance(point, c.stop.location) * 2 + c.preference + visitPreferenceScore(c.stop, now, timingContext) +
+        (c.interests.length ? 12 : 0) + (!categories.has(c.category) ? 2 : 0) }))
       .sort((a,b) => b.priority - a.priority || a.candidate.order - b.candidate.order).map(c => c.candidate);
     let chosen;
     for (let offset = 0; offset < ranked.length && !chosen; offset += 4) {

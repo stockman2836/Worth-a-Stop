@@ -6,6 +6,7 @@ import { paces } from './auto-plan.mjs';
 import { eventLocation } from './event-location.mjs';
 import { sourceBlocked } from './stop-verification.mjs';
 import { placeKnowledge } from './place-knowledge-data.mjs';
+import { visitorQuoteText } from './official-visitor-data.mjs';
 
 export const localModelDefaults = { url: 'http://127.0.0.1:11435', model: 'qwen3:4b' };
 const periods = ['any', 'morning', 'afternoon', 'evening'];
@@ -85,13 +86,14 @@ export async function recommendCandidates(input, { config = localModelConfig(), 
     maxStops: profile.stops, maxWalkingLegMinutes: profile.walk,
     candidates: catalogue.map(({ stop, item, id }) => {
       const description = placeKnowledge(stop, input.language).find(value => value.kind === 'description' && value.text.length <= 180);
+      const visitorCondition = stop.officialInfo?.facts.find(fact => visitorQuoteText(fact).length <= 280);
       return { id, type: stop.type, name: placeName(stop, input.language).slice(0, 96),
       category: String(item.category || stop.type).slice(0, 60), location: stop.location,
       distanceFromStartKm: distanceKm(origin, stop.location),
       hours: stop.hours && stop.hours.length <= 100 ? stop.hours : null, start: stop.start, end: stop.end, status: Number.isInteger(item.status) ? item.status : null,
       ...(description && { description: { text: description.text, language: description.language, source: description.source } }),
       ...(stop.visitorInfo && { fee: stop.visitorInfo.fee, reservation: stop.visitorInfo.reservation }),
-      ...(stop.officialInfo?.facts.length && { publishedVisitorConditions: stop.officialInfo.facts.slice(0, 1) }) };
+      ...(visitorCondition && { publishedVisitorConditions: [visitorCondition] }) };
     }),
   };
   const format = { type: 'object', additionalProperties: false, required: ['selections'], properties: {

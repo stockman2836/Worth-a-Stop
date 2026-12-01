@@ -35,6 +35,10 @@ export function renderPlaceKnowledge(element, place, language, { diagnostics = t
       table.append(body); scroll.append(table); figure.append(scroll);
       for (const note of entry.table.notes) { const text = document.createElement('p'); text.className = 'ticket-table-note'; text.textContent = note; figure.append(text); }
       element.append(figure);
+    } else if (entry.context) {
+      const context = document.createElement('span'); context.className = 'place-knowledge-context'; context.textContent = entry.context.join(' / ');
+      const quote = document.createElement('span'); quote.className = 'place-knowledge-quote'; quote.textContent = entry.text;
+      paragraph.append(context, quote);
     } else paragraph.textContent = entry.text;
     const source = document.createElement('a'); source.href = entry.source;
     source.lang = language;

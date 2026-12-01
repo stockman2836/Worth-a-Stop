@@ -55,7 +55,9 @@ export async function loadVisitorPageSnapshots(suite, directory) {
       const data = gunzipSync(compressed, { maxOutputLength: 4000000 });
       if (data.length !== snapshot.bytes || createHash('sha256').update(data).digest('hex') !== snapshot.sha256) throw Error('Snapshot integrity mismatch: ' + item.id);
       const html = data.toString('utf8'), language = (load(html)('html').attr('lang') || 'und').trim();
-      const entry = { snapshot, html, text: visibleText(html), language: /^[a-z]{2,3}(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und' };
+      const $ = load(html);$('script,style,noscript,template,[hidden],[aria-hidden="true"]').remove();
+      const headings = $('h1,h2,h3,h4,h5,h6').toArray().map(node => normalized($(node).text()));
+      const entry = { snapshot, html, text: visibleText(html), headings, language: /^[a-z]{2,3}(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und' };
       documents.set(snapshot.requestedUrl, entry);documents.set(snapshot.url, entry);
     }
     for (const expected of [...item.expected, ...(item.excluded ?? [])]) {
@@ -71,7 +73,7 @@ export async function loadVisitorPageSnapshots(suite, directory) {
 export function assessVisitorQuotes(expected, facts, { candidates = [], sent = [], noModel = false, modelUnavailable = false } = {}) {
   return expected.map(item => {
     const body = facts.filter(fact => fact.url === item.sourceUrl && normalized(fact.text).includes(item.text));
-    const retained = body.some(fact => (item.context ?? []).every(text => normalized(fact.text).includes(text)));
+    const retained = body.some(fact => (item.context ?? []).every(text => normalized([...(fact.context ?? []), fact.text].join(' ')).includes(text)));
     const candidate = candidates.some(text => text.includes(item.text)), sentToModel = sent.some(text => text.includes(item.text));
     let stage = null;
     if (!retained) {
@@ -119,6 +121,7 @@ export async function evaluateVisitorPages(suite, { snapshots, config, repeats =
     catch (error) { if (signal?.aborted) { status = 'cancelled';break rounds; }throw error; }
     const quotes = result.facts.map(fact => ({ ...fact, retrievedAt: documents.get(fact.url)?.snapshot.retrievedAt ?? null }));
     const citationsValid = quotes.every(fact => documents.get(fact.url)?.text.includes(normalized(fact.text)) &&
+      (fact.context ?? []).every(text => documents.get(fact.url)?.headings.includes(text)) &&
       documents.get(fact.url)?.language === fact.language && fact.retrievedAt);
     const reviewed = assessVisitorQuotes(item.expected, quotes, { candidates, sent, noModel, modelUnavailable: modelCalls.some(call => call.status === 'unavailable') });
     const unwanted = assessVisitorQuotes(item.excluded ?? [], quotes).filter(value => value.retained).map(value => value.id);

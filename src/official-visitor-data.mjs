@@ -1,6 +1,13 @@
 import { validSourceUrl } from './stop-verification.mjs';
 
 const plainText = (value, limit) => typeof value === 'string' && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value);
+export const visitorQuoteText = fact => [...(fact.context ?? []), fact.text].join(' ');
+export function validVisitorQuoteText(fact) {
+  return Boolean(fact && plainText(fact.text, 280) && fact.text.trim() &&
+    (fact.context === undefined || Array.isArray(fact.context) && fact.context.length > 0 && fact.context.length <= 6 &&
+      fact.context.every(value => plainText(value, 400) && value.trim())) &&
+    visitorQuoteText(fact).length <= 1000);
+}
 export const ticketCheckReasons = ['unconfirmed-place', 'unconfirmed-ticket', 'unconfirmed-link', 'unsupported-price', 'unsupported-conditions', 'conflicting-conditions', 'invalid-values', 'not-admission', 'unlinked-origin'];
 export function validTicketDiagnostics(value, source) {
   return Boolean(value && value.source === source && /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/[1-9]\d*$/.test(source) &&
@@ -77,7 +84,7 @@ export function validOfficialVisitorInfo(value, source) {
     typeof value.website === 'string' && visitorWebsite(value.website) === value.website && ['checked', 'incomplete'].includes(value.state) &&
     Number.isFinite(value.checkedAt) && value.checkedAt >= 0 && value.checkedAt <= Date.now() &&
     Array.isArray(value.facts) && value.facts.length <= 3 && value.facts.every(fact =>
-      fact && typeof fact.text === 'string' && fact.text.trim() && fact.text.length <= 280 && !/[\u0000-\u001f\u007f]/.test(fact.text) &&
+      validVisitorQuoteText(fact) &&
       typeof fact.language === 'string' && /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(fact.language) &&
       validSourceUrl(fact.url) && new URL(fact.url).origin === new URL(value.website).origin) &&
     (value.ticketTables === undefined || Array.isArray(value.ticketTables) && value.ticketTables.length <= 2 &&

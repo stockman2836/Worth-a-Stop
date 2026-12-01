@@ -675,3 +675,4 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
   .quick-plan-exact-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .quick-plan-settings .trip-zone { grid-column: 1 / -1; }
 }
+.place-knowledge-context { display: block; font-weight: 600; margin-bottom: .35rem; }

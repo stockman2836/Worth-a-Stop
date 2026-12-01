@@ -113,4 +113,13 @@ test('reviewed quotes reach candidate preparation and the local model as bounded
     assert.deepEqual(candidate.publishedVisitorConditions, publication().facts);
     return Response.json({ done: true, message: { content: '{"selections":[]}' } });
   } });
+  for (const context of [['Children under 6'], ['Published audience eligibility '.repeat(10).trim()]]) {
+    request.places[0].officialInfo.facts[0].context = context;
+    await recommendCandidates(request, { fetchResponse: async (_url, options) => {
+      const candidate = JSON.parse(JSON.parse(options.body).messages[1].content).candidates[0];
+      if (context[0].length > 280) assert.equal(candidate.publishedVisitorConditions, undefined);
+      else assert.deepEqual(candidate.publishedVisitorConditions[0].context, context);
+      return Response.json({ done: true, message: { content: '{"selections":[]}' } });
+    } });
+  }
 });

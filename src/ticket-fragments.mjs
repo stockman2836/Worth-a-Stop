@@ -1,4 +1,6 @@
 import { ticketMerchandise } from './ticket-language.mjs';
+import { visitorPassages, visitorPassageText, spreadVisitorPassages } from './visitor-passages.mjs';
+import { validVisitorQuoteText } from './official-visitor-data.mjs';
 
 const cleanText = value => typeof value === 'string' && value.length >= 12 && value.length <= 280 && !/[\u0000-\u001f\u007f]/.test(value);
 // Whole paragraphs can describe admission and an optional tour surcharge.
@@ -17,17 +19,14 @@ export function validFragmentSelection(result, input) {
 
 // Whole visible paragraphs only: never flatten an unsupported tariff table,
 // truncate a condition, resolve a footnote by guessing, or send form contents.
-export function ticketFragmentTexts($) {
-  const texts = [];let size = 0;
-  const scope = $('main').length ? $('main') : $.root();
-  for (const node of scope.find('p,li,dd').toArray()) {
-    const element = $(node);
-    if (element.closest('table,nav,header,footer,aside,form,address,script,style,noscript,template,[contenteditable],[hidden],[aria-hidden="true"]').length ||
-        element.find('p,li,dd,table,script,style,input,textarea,select,button,sup,a[href^="#"],[hidden],[aria-hidden="true"]').length) continue;
-    const copy = element.clone();copy.find('br').replaceWith(' ');
-    const text = copy.text().replace(/\s+/g, ' ').trim();
-    if (!candidateTicketText(text) || /[*†‡]/.test(text) || texts.includes(text) || size + text.length > 6000) continue;
-    texts.push(text);size += text.length;if (texts.length === 24) break;
+export function ticketFragmentCandidates($) {
+  const result = [];let size = 0;
+  for (const passage of spreadVisitorPassages(visitorPassages($))) {
+    const text = visitorPassageText(passage);
+    if (!validVisitorQuoteText(passage) || !candidateTicketText(text) || /[*†‡]/.test(text) || result.some(item => item.text === text) || size + text.length > 6000) continue;
+    result.push({ text, quote: { text: passage.text, ...(passage.context && { context: passage.context }) } });
+    size += text.length;if (result.length === 24) break;
   }
-  return texts;
+  return result;
 }
+export const ticketFragmentTexts = $ => ticketFragmentCandidates($).map(item => item.text);

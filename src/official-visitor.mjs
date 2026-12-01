@@ -4,7 +4,9 @@ import { ticketTables } from './ticket-tables.mjs';
 import { offerGraph, ticketOffers } from './ticket-offers.mjs';
 import { ticketReferrals, ticketLinkLabel, ticketPageUrl } from './ticket-referrals.mjs';
 import { visitorTopic as topic, visitorPrice as price, bookingCondition as booking, visitorLinkLabel as linkLabel } from './ticket-language.mjs';
-import { ticketFragmentTexts, validFragmentSelection, validTicketFragmentInput } from './ticket-fragments.mjs';
+import { ticketFragmentCandidates, validFragmentSelection, validTicketFragmentInput } from './ticket-fragments.mjs';
+import { visitorPassages } from './visitor-passages.mjs';
+import { validVisitorQuoteText } from './official-visitor-data.mjs';
 
 // Quotes preserve the source's conditions and currency. No inferred price,
 // availability, translation or reservation requirement is generated here.
@@ -28,18 +30,17 @@ export function visitorPublication(document, { includeFragments = false } = {}) 
     } catch { /* Unsupported link. */ }
   }
   $('nav,footer,header').remove();
-  for (const node of $('p,li,td,dd').toArray()) {
-    const el = $(node);
-    if (el.parents('table').length) continue;
-    if (el.find('p,li,td,dd').length) continue;
-    const text = el.text().replace(/\s+/g, ' ').trim();
-    if (text.length < 12 || text.length > 280 || !topic.test(text) || !(price.test(text) || booking.test(text))) continue;
-    if (!facts.some(fact => fact.text === text)) facts.push({ text, language: /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und', url: document.url.href });
+  for (const passage of visitorPassages($)) {
+    const { text, context } = passage;
+    if (!validVisitorQuoteText(passage) || text.length < 12 || !topic.test(text) || !(price.test(text) || booking.test(text))) continue;
+    if (!facts.some(fact => fact.text === text && JSON.stringify(fact.context) === JSON.stringify(context)))
+      facts.push({ text, ...(context && { context }), language: sourceLanguage, url: document.url.href });
     if (facts.length === 3) break;
   }
   const tables = ticketTables($, document, sourceLanguage);
+  const candidates = includeFragments ? ticketFragmentCandidates($) : [];
   // Graphs stay in the server reader cache, never in the browser snapshot.
-  return { facts, schema, links: [...links].slice(0, 2), ...(includeFragments && { fragments: ticketFragmentTexts($), fragmentLanguage: sourceLanguage }),
+  return { facts, schema, links: [...links].slice(0, 2), ...(includeFragments && { fragments: candidates.map(item => item.text), fragmentQuotes: candidates.map(item => item.quote), fragmentLanguage: sourceLanguage }),
     ...(tables.length && { ticketTables: tables }), ...(graph && { offerGraph: graph }),
     ...(referrals.length && { ticketReferrals: referrals }) };
 }
@@ -91,11 +92,11 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
         read = true;
         const publication = visitorPublication(document, { includeFragments: Boolean(selectFragments) });
         const pageIndex = record(url, 'venue', 'read', document, publication);
-        if (publication.fragments?.length) fragmentPages.push({ texts: publication.fragments, url: document.url.href,
+        if (publication.fragments?.length) fragmentPages.push({ texts: publication.fragments, quotes: publication.fragmentQuotes, url: document.url.href,
           language: publication.fragmentLanguage, pageIndex });
         if (publication.offerGraph) graphs.push({ graph: publication.offerGraph, pageIndex });
         for (const referral of publication.ticketReferrals ?? []) if (referrals.length < 2 && !referrals.some(previous => previous.to === referral.to)) referrals.push(referral);
-        for (const fact of publication.facts) if (!facts.some(previous => previous.text === fact.text) && facts.length < 3) facts.push(fact);
+        for (const fact of publication.facts) if (!facts.some(previous => previous.text === fact.text && JSON.stringify(previous.context) === JSON.stringify(fact.context)) && facts.length < 3) facts.push(fact);
         for (const table of publication.ticketTables ?? []) if (tables.length < 2 && !tables.some(previous =>
           JSON.stringify([previous.title, previous.headers, previous.rows, previous.notes]) === JSON.stringify([table.title, table.headers, table.rows, table.notes]))) tables.push(table);
         if (url === website) for (const link of publication.links) if (!seen.has(link)) { seen.add(link); queue.push(link); }
@@ -123,11 +124,11 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
     if (fragmentIncomplete && deadline - performance.now() >= 1600) {
       const fragments = [];let size = 0;
       // Published visitor pages precede generic home-page paragraphs.
-      for (const publication of fragmentPages.reverse()) for (const text of publication.texts) {
+      for (const publication of fragmentPages.reverse()) for (const [index, text] of publication.texts.entries()) {
         if (fragments.length >= 24 || size + text.length > 6000 || fragments.some(fragment => fragment.text === text)) continue;
         const id = 'f' + (fragments.length + 1);
         if (!validTicketFragmentInput({ fragments: [...fragments.map(({ id, text }) => ({ id, text })), { id, text }] })) continue;
-        fragments.push({ id, text, url: publication.url, language: publication.language, pageIndex: publication.pageIndex });size += text.length;
+        fragments.push({ id, text, quote: publication.quotes[index], url: publication.url, language: publication.language, pageIndex: publication.pageIndex });size += text.length;
       }
       if (fragments.length) {
         const input = { fragments: fragments.map(({ id, text }) => ({ id, text })) };
@@ -141,7 +142,7 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
             for (const id of selection.fragmentIds) {
               const fragment = fragments.find(fragment => fragment.id === id);
               const language = /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(fragment.language) ? fragment.language : 'und';
-              facts.push({ text: fragment.text, language, url: fragment.url });pages[fragment.pageIndex].facts++;
+              facts.push({ ...fragment.quote, language, url: fragment.url });pages[fragment.pageIndex].facts++;
             }
           }
         } catch { signal?.throwIfAborted(); /* Optional inference cannot erase a successfully read website. */ }

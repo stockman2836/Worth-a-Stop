@@ -59,7 +59,7 @@ test('a thrown optional model call is recorded as unavailable and its private er
   const report = await evaluateVisitorPages(suite, { snapshots, repeats: 1, warmup: false,
     select: async () => { throw Error('private-provider-error'); } });
   const calls = report.runs.flatMap(run => run.modelCalls);
-  assert.equal(calls.length, 1);assert.equal(calls[0].status, 'unavailable');
+  assert(calls.length > 0);assert(calls.every(call => call.status === 'unavailable'));
   assert(!JSON.stringify(report).includes('private-provider-error'));
 });
 

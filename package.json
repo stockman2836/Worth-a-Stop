@@ -6,7 +6,8 @@
     "ai:serve": "node bin/local-ai.mjs serve",
     "ai:pull": "node bin/local-ai.mjs pull",
     "ai:check": "node bin/ai-check.mjs",
-    "ai:evaluate": "node bin/ai-evaluate.mjs"
+    "ai:evaluate": "node bin/ai-evaluate.mjs",
+    "ai:pages:capture": "node bin/capture-visitor-pages.mjs"
   },
   "engines": {
     "node": ">=22"

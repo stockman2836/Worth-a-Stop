@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 
 const execute = promisify(execFile), root = fileURLToPath(new URL('..', import.meta.url));
 test('evaluation CLI writes reproducible reports and distinguishes matches, quality failures, outages and invalid settings without real Ollama', async t => {
@@ -58,4 +59,13 @@ test('evaluation CLI writes reproducible reports and distinguishes matches, qual
   assert.equal((await run(['--fixture', fixture, '--report', fixture])).code, 2);assert.equal(await readFile(fixture, 'utf8'), data);
   await writeFile(fixture, '{"version":1,"cases":[]}');
   assert.equal((await run(args)).code, 2);assert.equal(calls, count);
+  const html = '<html lang="en"><p>General admission costs 20 EUR for adults.</p></html>', bytes = Buffer.from(html);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');await writeFile(join(directory, sha256 + '.html.gz'), gzipSync(bytes));
+  await writeFile(fixture, JSON.stringify({ version: 1, description: 'Synthetic page CLI fixture.', cases: [{ id: 'page', website: 'https://museum.example/',
+    snapshots: [{ state: 'read', requestedUrl: 'https://museum.example/', url: 'https://museum.example/', retrievedAt: '2020-01-01T00:00:00Z',
+      bytes: bytes.length, sha256, file: sha256 + '.html.gz' }], expected: [{ id: 'entry', sourceUrl: 'https://museum.example/', language: 'en', text: 'General admission costs 20 EUR for adults.' }] }] }));
+  env.LOCAL_AI_URL = 'https://invalid-model.example/';
+  const offline = await run(['--pages', '--no-model', '--fixture', fixture, '--report', report, '--repeats', '1']);
+  assert.equal(offline.code, 0, offline.stderr);assert.equal(calls, count);
+  assert.equal(JSON.parse(offline.stdout).summary.retained, 1);
 });

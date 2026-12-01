@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "description": "Reviewed passage retention in frozen official visitor HTML. A small non-exhaustive quote-reader audit, not current tariffs, OSM website discovery, complete tariff coverage or a language accuracy benchmark.",
+  "cases": [
+    {
+      "id": "snm-visitor-conditions",
+      "website": "https://www.snm.sk/navsteva-snm/vstupne",
+      "snapshots": [
+        {
+          "requestedUrl": "https://www.snm.sk/navsteva-snm/vstupne",
+          "url": "https://www.snm.sk/navsteva-snm/vstupne",
+          "state": "read",
+          "retrievedAt": "2026-12-01T20:05:53.554Z",
+          "file": "d5f43c58295bf2182920dc763034d7135b78c8ca13426fcccec07bb5642bcbed.html.gz",
+          "sha256": "d5f43c58295bf2182920dc763034d7135b78c8ca13426fcccec07bb5642bcbed",
+          "bytes": 198600
+        },
+        {
+          "requestedUrl": "https://www.snm-online.sk/",
+          "state": "blocked",
+          "retrievedAt": "2026-12-01T20:05:54.018Z"
+        }
+      ],
+      "expected": [
+        {
+          "id": "teacher-supervision",
+          "sourceUrl": "https://www.snm.sk/navsteva-snm/vstupne",
+          "language": "sk",
+          "text": "Dvaja členovia pedagogického zboru, ktorí sú po celý čas pobytu na hrade zodpovední za svojich žiakov/študentov majú vstup zdarma."
+        },
+        {
+          "id": "outside-hours-notice",
+          "sourceUrl": "https://www.snm.sk/navsteva-snm/vstupne",
+          "language": "sk",
+          "text": "Lektorovanie a vstup do múzea mimo otváracích hodín je potrebné dohodnúť min. 3 pracovné dni pred prehliadkou."
+        }
+      ]
+    },
+    {
+      "id": "nm-child-entry",
+      "website": "https://www.nm.cz/navstivte-nas/vstupenky",
+      "snapshots": [
+        {
+          "requestedUrl": "https://www.nm.cz/navstivte-nas/vstupenky",
+          "url": "https://www.nm.cz/navstivte-nas/vstupenky",
+          "state": "read",
+          "retrievedAt": "2026-12-01T20:05:54.259Z",
+          "file": "17e1289e62deab136dd5aa4cbccf0bb16a5debf84b3b946ad66d4c3e74a71a31.html.gz",
+          "sha256": "17e1289e62deab136dd5aa4cbccf0bb16a5debf84b3b946ad66d4c3e74a71a31",
+          "bytes": 62649
+        }
+      ],
+      "expected": [
+        {
+          "id": "child-slot",
+          "sourceUrl": "https://www.nm.cz/navstivte-nas/vstupenky",
+          "language": "cs",
+          "text": "Časovou vstupenku do Dětského muzea doporučejeme zakoupit on-line (z důvodu rezervace časového slotu)."
+        },
+        {
+          "id": "free-entry-exceptions",
+          "sourceUrl": "https://www.nm.cz/navstivte-nas/vstupenky",
+          "language": "cs",
+          "text": "Vstup zdarma mají děti do 15 let (kromě Dětského muzea), držitelé průkazek: ZTP, ZTP/P (včetně doprovodu u ZTP/P), držitelé karet: ICOM, Společnost NM, Prague Card – CoolPass (u vybraných pražských objektů, viz podrobné informace o výši vstupného u jednotlivých objektů), zaměstnanec PO MKČR (výhradně pro držitele karty)."
+        },
+        {
+          "id": "adult-supervision",
+          "sourceUrl": "https://www.nm.cz/navstivte-nas/vstupenky",
+          "language": "cs",
+          "text": "Nezletilé osoby mladší 15 let smějí vstupovat na prohlídku expozic a výstav pouze v doprovodu zákonného zástupce nebo osoby povinné vykonávat dohled a dozor."
+        }
+      ]
+    },
+    {
+      "id": "tnm-entry-eligibility",
+      "website": "https://www.tnm.jp/modules/r_free_page/index.php?id=113",
+      "excluded": [
+        { "id": "download-map", "sourceUrl": "https://www.tnm.jp/modules/r_free_page/index.php?id=113", "language": "ja", "text": "「東京国立博物館 ガイドマップ」をダウンロードできます。" },
+        { "id": "railway-directions", "sourceUrl": "https://www.tnm.jp/modules/r_free_page/index.php?id=113", "language": "ja", "text": "JR上野駅公園口、または鶯谷駅南口下車 徒歩10分" },
+        { "id": "metro-directions", "sourceUrl": "https://www.tnm.jp/modules/r_free_page/index.php?id=113", "language": "ja", "text": "東京メトロ 銀座線・日比谷線上野駅、千代田線根津駅下車 徒歩15分" }
+      ],
+      "snapshots": [
+        {
+          "requestedUrl": "https://www.tnm.jp/modules/r_free_page/index.php?id=113",
+          "url": "https://www.tnm.jp/modules/r_free_page/index.php?id=113",
+          "state": "read",
+          "retrievedAt": "2026-12-01T20:05:55.772Z",
+          "file": "8f9fed55662b561b9399f4ac6ec1ca4eb2198c8759ea23e31308539ee5060559.html.gz",
+          "sha256": "8f9fed55662b561b9399f4ac6ec1ca4eb2198c8759ea23e31308539ee5060559",
+          "bytes": 112553
+        }
+      ],
+      "expected": [
+        {
+          "id": "online-ticket-validity",
+          "sourceUrl": "https://www.tnm.jp/modules/r_free_page/index.php?id=113",
+          "language": "ja",
+          "text": "お持ちのパソコン、スマホからも、東博コレクション展（平常展）の入場チケットをご購入できます（日時指定無し。チケットの有効期限は購入から2か月）。"
+        },
+        {
+          "id": "age-eligibility",
+          "sourceUrl": "https://www.tnm.jp/modules/r_free_page/index.php?id=113",
+          "language": "ja",
+          "text": "東博コレクション展（平常展）が無料です。入館の際に年齢のわかるもの（生徒手帳、健康保険証、運転免許証など）をご提示ください。",
+          "context": [
+            "高校生以下および満18歳未満、満70歳以上の方"
+          ]
+        },
+        {
+          "id": "disability-eligibility",
+          "sourceUrl": "https://www.tnm.jp/modules/r_free_page/index.php?id=113",
+          "language": "ja",
+          "text": "東博コレクション展（平常展）が無料です。入館の際に障害者手帳等をご提示ください。",
+          "context": [
+            "障害者とその介護者各1名"
+          ]
+        }
+      ]
+    }
+  ]
+}

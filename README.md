@@ -390,6 +390,21 @@ Run the additional regression set with:
 npm run ai:evaluate -- --fixture test/fixtures/ai-ticket-evaluation-additional.json --report .cache/ai/ticket-evaluation-additional.json
 ```
 
+### Audit captured visitor HTML
+
+```sh
+npm run ai:evaluate -- --pages --no-model
+npm run ai:evaluate -- --pages
+```
+
+Page mode replays the production visitor quote reader against the [frozen HTML corpus](test/fixtures/visitor-pages/README.md). It verifies decoded SHA-256 hashes, reviewed text/context and capture metadata before inference. Publisher requests are replaced with recorded HTML or recorded read failures; unrecorded follow-up URLs are reported and never fetched. `--no-model` needs neither Ollama nor model configuration. With the model enabled, the existing reader gates, candidate limits, 1,500 ms inference deadline and nine-second reader budget remain in force; page mode rejects alternate inference budgets. The report defaults to `.cache/ai/visitor-page-evaluation.json` and separates source capture dates from evaluation time.
+
+The three official-page snapshots cover eight reviewed conditions and three reviewed navigation passages which should be excluded from ticket information. A condition counts as retained only when its complete reviewed text and required heading context survive in one quote linked to the original page. Explicitly reviewed unwanted selections are counted separately; unreviewed output is available for inspection without being automatically labelled a false positive. Missing/unknown declared source language is reported separately from text retention. The scope starts at the website reader, after OSM website discovery, and covers reviewed quotes rather than exhaustive tariff tables, offer identity or current trip applicability.
+
+The initial real-model audit retained **6/24 reviewed conditions across three rounds** (two of eight per round), with seven reviewed navigation selections. There were no invalid citations or unrecorded source requests. Failures included a 322-character condition exceeding the paragraph limit, audience headings absent from free-entry text, relevant passages outside candidate selection, and omitted extra conditions when ordinary extraction already supplied other quotes. These deliberately reviewed examples expose extraction gaps that the synthetic paragraph tests do not measure. The audit is a failing baseline for subsequent reader changes.
+
+To capture new public source responses, run `npm run ai:pages:capture -- <url> ...` with up to five URLs. It uses the existing anonymous loader and bounded visitor-link/referral crawl and writes compressed, content-addressed HTML plus `capture-index.json` under `.cache/visitor-pages`. Recorded blocked/unavailable requests remain explicit. It does not update reviewed fixtures or expected answers; review those independently before replacing a snapshot. Capture and evaluation commands do not start the website or execute downloaded scripts.
+
 We keep ideas and acceptance criteria in a local `ROADMAP.md` at the repository root. Git ignores this file. We build one end-to-end feature at a time. Once it works through the website or CLI, we document how to use it here and remove the completed item from the roadmap.
 
 We maintain a single application and keep data access separate from presentation. We introduce shared abstractions when multiple parts of the app need them. Cities such as Budapest serve as test cases. The app fetches its data automatically from external sources.

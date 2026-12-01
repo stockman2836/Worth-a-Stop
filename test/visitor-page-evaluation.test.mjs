@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { dirname, resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { gzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { assessVisitorQuotes, validVisitorPageEvaluation, loadVisitorPageSnapshots, evaluateVisitorPages } from '../src/visitor-page-evaluation.mjs';
+
+const directory = fileURLToPath(new URL('./fixtures/visitor-pages', import.meta.url));
+const suite = JSON.parse(await readFile(join(directory, 'index.json'), 'utf8'));
+const sourceUrl = 'https://museum.example/', text = 'Admission is free with proof of age.';
+
+test('reviewed context must survive in the same source quote while language is reported separately', () => {
+  const expected = [{ id: 'age', text, context: ['Children under 6'], sourceUrl, language: 'en' }];
+  const fact = { text, url: sourceUrl, language: 'en' };
+  const missing = assessVisitorQuotes(expected, [fact], { candidates: [text], sent: [text] })[0];
+  assert.equal(missing.bodyRetained, true);assert.equal(missing.retained, false);assert.equal(missing.stage, 'context-not-extracted');
+  const complete = { ...fact, text: 'Children under 6 ' + text };
+  assert.equal(assessVisitorQuotes(expected, [complete])[0].retained, true);
+  assert.equal(assessVisitorQuotes(expected, [{ ...complete, url: 'https://unrelated.example/' }])[0].retained, false);
+  const differentLanguage = assessVisitorQuotes(expected, [{ ...complete, language: 'und' }])[0];
+  assert.equal(differentLanguage.retained, true);assert.equal(differentLanguage.languageMatches, false);
+});
+
+test('the audit distinguishes extraction, inference gating and model failures without treating unreviewed output as false positives', () => {
+  const expected = [{ id: 'entry', text, sourceUrl, language: 'en' }];
+  assert.equal(assessVisitorQuotes([{ ...expected[0], text: 'x'.repeat(281) }], [])[0].stage, 'paragraph-too-long');
+  assert.equal(assessVisitorQuotes(expected, [])[0].stage, 'not-extracted');
+  assert.equal(assessVisitorQuotes(expected, [], { candidates: [text] })[0].stage, 'fallback-not-used');
+  assert.equal(assessVisitorQuotes(expected, [], { candidates: [text], noModel: true })[0].stage, 'model-disabled');
+  assert.equal(assessVisitorQuotes(expected, [], { candidates: [text], sent: [text] })[0].stage, 'selection-miss');
+  assert.equal(assessVisitorQuotes(expected, [], { candidates: [text], sent: [text], modelUnavailable: true })[0].stage, 'model-unavailable');
+});
+
+test('real snapshots verify reviewed text, hashes and source dates and replay without model configuration or source networking', async () => {
+  assert(validVisitorPageEvaluation(suite));const snapshots = await loadVisitorPageSnapshots(suite, directory);
+  assert.equal(snapshots.size, 3);
+  const report = await evaluateVisitorPages(suite, { snapshots, repeats: 1, noModel: true,
+    config: { url: 'https://not-local.example/', model: 'not-used' }, select: () => { throw Error('Must not call'); } });
+  assert.equal(report.summary.reviewedPassages, 8);assert.equal(report.summary.modelCalls, 0);assert.equal(report.summary.unrecordedRequests, 0);
+  assert.equal(report.summary.invalidCitations, 0);assert.equal(report.model, null);
+  for (const run of report.runs) for (const quote of run.quotes) {
+    assert.equal(quote.retrievedAt, snapshots.get(run.caseId).get(quote.url).snapshot.retrievedAt);
+  }
+  const blocked = snapshots.get('snm-visitor-conditions').get('https://www.snm-online.sk/');assert.equal(blocked.snapshot.state, 'blocked');
+});
+
+test('unrecorded follow-up requests stay offline and are disclosed instead of counted as a complete replay', async () => {
+  const snapshots = await loadVisitorPageSnapshots(suite, directory);
+  snapshots.get('snm-visitor-conditions').delete('https://www.snm-online.sk/');
+  const report = await evaluateVisitorPages(suite, { snapshots, repeats: 1, noModel: true });
+  assert.equal(report.summary.unrecordedRequests, 1);assert.equal(report.passed, false);
+  assert.deepEqual(report.runs[0].unrecordedUrls, ['https://www.snm-online.sk/']);
+});
+
+test('a thrown optional model call is recorded as unavailable and its private error is not published', async () => {
+  const snapshots = await loadVisitorPageSnapshots(suite, directory);
+  const report = await evaluateVisitorPages(suite, { snapshots, repeats: 1, warmup: false,
+    select: async () => { throw Error('private-provider-error'); } });
+  const calls = report.runs.flatMap(run => run.modelCalls);
+  assert.equal(calls.length, 1);assert.equal(calls[0].status, 'unavailable');
+  assert(!JSON.stringify(report).includes('private-provider-error'));
+});
+
+test('invalid manifests, changed HTML and invented reviewed text are rejected before evaluation', async t => {
+  for (const change of [item => { delete item.id; }, item => { item.snapshots[0].file = '../outside.html.gz'; },
+    item => { item.expected[0].sourceUrl = 'https://unrelated.example/'; }]) {
+    const invalid = structuredClone(suite);change(invalid.cases[0]);assert.equal(validVisitorPageEvaluation(invalid), false);
+  }
+  const invented = structuredClone(suite);invented.cases[0].expected[0].text += ' Invented qualification.';
+  await assert.rejects(loadVisitorPageSnapshots(invented, directory), /absent from snapshot/);
+  const temporaryRoot = resolve(tmpdir()), temporary = await mkdtemp(join(temporaryRoot, 'worth-page-integrity-'));
+  assert.equal(dirname(resolve(temporary)), temporaryRoot);t.after(() => rm(temporary, { recursive: true, force: true }));
+  const one = structuredClone(suite);one.cases = [one.cases[0]];
+  const snapshot = one.cases[0].snapshots[0];
+  await writeFile(join(temporary, snapshot.file), gzipSync(Buffer.from('Changed source HTML')));
+  await assert.rejects(loadVisitorPageSnapshots(one, temporary), /integrity mismatch/);
+  await writeFile(join(temporary, snapshot.file), gzipSync(Buffer.alloc(4000001)));
+  await assert.rejects(loadVisitorPageSnapshots(one, temporary), /larger than|too large|Cannot create/i);
+});

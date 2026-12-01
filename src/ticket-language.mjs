@@ -7,10 +7,13 @@ const csSkBooking = /(?<!\p{L})rezerv(?:[aá]c|ov|uj)\p{L}*/iu;
 
 export const admissionTopic = either(/ticket|admission|entrance|билет|вход|bigliett|billet|eintritt|entradas?/iu, csSkTicket);
 export const admissionPurpose = either(/\badmission\b|\bentrance\b|\bentry\s+ticket|входн|вход\s+в|bigliett.*ingresso|billet.*entr[eé]e|eintritt|entradas?/iu, csSkEntry);
-export const otherTicketPurpose = either(
-  /souvenir|merchandise|ticket[ -]*holder|gift[ -]*shop|\b(?:guidebook|postcard|poster|magnet)\b|guided[ -]*tour|walking[ -]*tour|сувенир|держател|экскурс|путеводител|открытк|плакат|магнит|visita guidata|visite guidée|führung|visita guiada/iu,
-  /(?<!\p{L})(?:suven[íiýy]r\p{L}*|poh(?:ľad|led)nic\p{L}*|(?:obal|puzdro|pouzdro|držiak|držák)(?:\s+na)?\s+vstupen\p{L}*|komentovan\p{L}*\s+(?:prehliadk|prohlídk)\p{L}*|prehliadk\p{L}*\s+so\s+sprievodcom|prohlídk\p{L}*\s+s\s+průvodcem)(?!\p{L})/iu,
+export const ticketMerchandise = either(
+  /souvenir|merchandise|ticket[ -]*holder|gift[ -]*shop|\b(?:guidebook|postcard|poster|magnet)\b|сувенир|держател|путеводител|открытк|плакат|магнит/iu,
+  /(?<!\p{L})(?:suven[íiýy]r\p{L}*|poh(?:ľad|led)nic\p{L}*|(?:obal|puzdro|pouzdro|držiak|držák)(?:\s+na)?\s+vstupen\p{L}*)(?!\p{L})/iu,
 );
+const ticketTour = either(/guided[ -]*tour|walking[ -]*tour|экскурс|visita guidata|visite guidée|führung|visita guiada/iu,
+  /(?<!\p{L})(?:komentovan\p{L}*\s+(?:prehliadk|prohlídk)\p{L}*|prehliadk\p{L}*\s+so\s+sprievodcom|prohlídk\p{L}*\s+s\s+průvodcem)(?!\p{L})/iu);
+export const otherTicketPurpose = either(ticketMerchandise, ticketTour);
 export const ticketCurrency = /[€$£₽¥]|\b(?:EUR|USD|GBP|RUB|JPY|AED|CHF|CZK|PLN|HUF)\b|руб|евро|(?<!\p{L})Kč(?!\p{L})/iu;
 export const freeAdmission = /\b(?:free|gratis|gratuit|kostenlos)\b|бесплатн|(?<!\p{L})(?:zdarma|bezplatn\p{L}*)(?!\p{L})/iu;
 export const visitorTopic = either(admissionTopic, /booking|reservation|free to visit|бронир|prenotazion|réserv|reservier/iu, csSkBooking);

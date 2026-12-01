@@ -84,4 +84,6 @@ test('fixtures reject duplicate identities, invalid labels and oversized or exce
   for (const repeats of [0, 11, 1.5]) await assert.rejects(evaluateTicketFragments(suite, { repeats }), /Invalid evaluation/);
   const benchmark = JSON.parse(await readFile(new URL('./fixtures/ai-ticket-evaluation.json', import.meta.url), 'utf8'));
   assert(validTicketEvaluation(benchmark));assert.equal(benchmark.cases.length, 14);assert.equal(new Set(benchmark.cases.map(item => item.language)).size, 10);
+  const additional = JSON.parse(await readFile(new URL('./fixtures/ai-ticket-evaluation-additional.json', import.meta.url), 'utf8'));
+  assert(validTicketEvaluation(additional));assert.equal(additional.cases.length, 8);
 });

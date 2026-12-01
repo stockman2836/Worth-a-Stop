@@ -25,8 +25,8 @@ test('evaluation CLI writes reproducible reports and distinguishes matches, qual
     if (!body.format) { response.end(JSON.stringify({ done: true, message: { content: 'OK' } }));return; }
     const input = JSON.parse(body.messages[1].content);
     assert.deepEqual(Object.keys(input), ['fragments']);
-    const fragmentIds = mode === 'wrong' ? [] : input.fragments.filter(fragment => fragment.text.startsWith('General admission')).map(fragment => fragment.id);
-    response.end(JSON.stringify({ done: true, done_reason: 'stop', message: { content: JSON.stringify({ fragmentIds }) } }));
+    const topics = input.fragments.map(fragment => mode !== 'wrong' && fragment.text.startsWith('General admission') ? 'visit' : 'other');
+    response.end(JSON.stringify({ done: true, done_reason: 'stop', message: { content: JSON.stringify({ topics }) } }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));

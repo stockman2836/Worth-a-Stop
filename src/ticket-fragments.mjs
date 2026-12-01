@@ -1,7 +1,9 @@
-import { otherTicketPurpose } from './ticket-language.mjs';
+import { ticketMerchandise } from './ticket-language.mjs';
 
 const cleanText = value => typeof value === 'string' && value.length >= 12 && value.length <= 280 && !/[\u0000-\u001f\u007f]/.test(value);
-export const candidateTicketText = text => cleanText(text) && !otherTicketPurpose.test(text);
+// Whole paragraphs can describe admission and an optional tour surcharge.
+// Tour-product restrictions belong to structured offers, not paragraph gating.
+export const candidateTicketText = text => cleanText(text) && !ticketMerchandise.test(text);
 export function validTicketFragmentInput(input) {
   return Boolean(input && Object.keys(input).length === 1 && Array.isArray(input.fragments) && input.fragments.length <= 24 &&
     new Set(input.fragments.map(fragment => fragment?.id)).size === input.fragments.length &&

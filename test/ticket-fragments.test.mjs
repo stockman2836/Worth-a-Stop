@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { load } from 'cheerio';
-import { ticketFragmentTexts, validTicketFragmentInput } from '../src/ticket-fragments.mjs';
+import { ticketFragmentTexts, validTicketFragmentInput, candidateTicketText } from '../src/ticket-fragments.mjs';
 import { selectTicketFragments } from '../src/ticket-fragment-model.mjs';
 import { createOfficialVisitorReader } from '../src/official-visitor.mjs';
 import { createStopRefresh } from '../src/stop-refresh-source.mjs';
@@ -17,6 +17,26 @@ const quote = fragments[0].text, website = 'https://museum.example/', source = '
 const identity = { source, names: ['Museum'], wikidata: 'Q31' };
 const document = (html = `<main><p>${quote}</p></main>`, url = website) => ({ url: new URL(url), html: `<html lang="ja">${html}</html>` });
 const response = value => Response.json({ done: true, done_reason: 'stop', message: { content: JSON.stringify(value) } });
+
+test('whole admission paragraphs retain optional tour qualifications instead of being rejected or shortened', async () => {
+  for (const text of [
+    'Museum admission costs 20 EUR for adults and 10 EUR for students with ID. An optional guided tour costs an extra 5 EUR and is not included.',
+    'Вход в музей стоит 900 рублей. Необязательная экскурсия оплачивается отдельно и не входит в эту цену.',
+    'Vstupné je 12 €. Komentovaná prehliadka je voliteľná a platí sa osobitne.',
+  ]) {
+    assert.equal(candidateTicketText(text), true);
+    assert.deepEqual(ticketFragmentTexts(load('<main><p>' + text + '</p></main>')), [text]);
+  }
+  assert.equal(candidateTicketText('The gift shop sells postcards for 2 EUR and souvenirs for 15 EUR.'), false);
+  const mixed = quote + ' Optional guided tour costs an extra 5 EUR.';
+  const reader = createOfficialVisitorReader({ readPage: async () => document('<main><p>' + mixed + '</p></main>'),
+    selectFragments: async input => {
+      assert.deepEqual(input, { fragments: [{ id: 'f1', text: mixed }] });return { status: 'ok', fragmentIds: ['f1'] };
+    } });
+  const publication = await reader(website, { identity });
+  assert.deepEqual(publication.facts, [{ text: mixed, language: 'ja', url: website }]);
+  assert.equal(publication.ticketOffers, undefined);
+});
 
 test('candidate paragraphs retain complete text and omit hidden content, tables, unresolved references, forms and known merchandise', () => {
   const html = `<nav><p>Navigation for visitor accounts.</p></nav><main><p>${quote}</p><p>${quote}</p>
@@ -39,32 +59,40 @@ test('model input is bounded text and opaque IDs only; known merchandise is filt
     assert(!input.fragments.some(value => value.text === fragments[1].text));assert.equal(body.think, false);assert.equal(body.stream, false);
     assert.equal(body.options.num_ctx, 8192);assert.equal(body.options.num_predict, 128);
     assert(input.fragments.every(value => /^p[0-9a-f]{10}$/.test(value.id)));
-    assert.deepEqual(body.format.properties.fragmentIds.items.enum, input.fragments.map(value => value.id));
-    return response({ fragmentIds: input.fragments.filter(value => [quote, fragments[3].text].includes(value.text)).map(value => value.id) });
+    assert.equal(body.format.properties.topics.minItems, input.fragments.length);
+    assert.equal(body.format.properties.topics.maxItems, input.fragments.length);
+    return response({ topics: input.fragments.map(value => [quote, fragments[3].text].includes(value.text) ? 'visit' : 'other') });
   } });
   assert.deepEqual(result, { status: 'ok', fragmentIds: ['f1', 'f4'] });
   assert.equal((await selectTicketFragments({ fragments: [] }, { fetchResponse: () => { throw Error('Must not call'); } })).status, 'empty');
 });
 
-test('unknown, duplicate or invented model data and incomplete or oversized responses are rejected', async () => {
-  for (const value of [{ fragmentIds: ['unknown'] }, { fragmentIds: ['f1'] }, { fragmentIds: ['f1', 'f1'] }, { fragmentIds: ['f2'] },
-    { fragmentIds: ['f1'], price: 'invented' }, { fragmentIds: ['f1', 'f3', 'f4', 'f5'] }, { fragmentIds: ['https://unlisted.example/'] }])
+test('invalid topics, wrong decision counts, invented fields and incomplete or oversized responses are rejected', async () => {
+  for (const value of [{ fragmentIds: ['unknown'] }, { fragmentIds: ['f1'] }, { topics: ['visit'] },
+    { topics: ['visit', 'unknown', 'visit', 'other'] }, { topics: ['visit', 'other', 'visit', 'other', 'other'] },
+    { topics: ['visit', 'other', 'visit', 'other'], price: 'invented' }, { topics: ['https://unlisted.example/', 'other', 'other', 'other'] }])
     assert.equal((await selectTicketFragments({ fragments }, { fetchResponse: async () => response(value) })).status, 'unavailable');
   for (const reply of [new Response('x'.repeat(33000)), Response.json({ done: false, message: { content: '{"fragmentIds":["f1"]}' } }),
     Response.json({ done: true, done_reason: 'length', message: { content: '{"fragmentIds":["f1"]}' } }), new Response(null, { status: 503 })])
     assert.equal((await selectTicketFragments({ fragments }, { fetchResponse: async () => reply })).status, 'unavailable');
-  for (const kind of ['duplicate', 'extra-field']) {
-    const result = await selectTicketFragments({ fragments }, { fetchResponse: async (_url, options) => {
-      const id = JSON.parse(JSON.parse(options.body).messages[1].content).fragments[0].id;
-      return response(kind === 'duplicate' ? { fragmentIds: [id, id] } : { fragmentIds: [id], price: 'invented' });
-    } });
-    assert.equal(result.status, 'unavailable');
-  }
   for (const input of [{ fragments: [{ id: 'f1', text: 'x'.repeat(281) }] }, { fragments, history: ['private'] },
     { fragments: Array.from({ length: 10 }, (_, i) => ({ id: 'f' + (i + 1), text: '入'.repeat(280) })) },
     { fragments: [fragments[0], fragments[0]] }, { fragments: Array.from({ length: 25 }, (_, i) => ({ id: 'f' + (i + 1), text: quote })) }]) {
     assert.equal(validTicketFragmentInput(input), false);await assert.rejects(selectTicketFragments(input), /Invalid ticket fragments/);
   }
+});
+
+test('topic decisions map only venue visits back to source IDs and keep the three-quote limit', async () => {
+  const input = { fragments: Array.from({ length: 9 }, (_, i) => ({ id: 'f' + (i + 1), text: 'Complete source paragraph number ' + (i + 1) + '.' })) };
+  const result = await selectTicketFragments(input, { fetchResponse: async () => response({ topics: [
+    'parking', 'visit', 'restaurant', 'visit', 'tour', 'visit', 'shop', 'visit', 'other',
+  ] }) });
+  assert.deepEqual(result, { status: 'ok', fragmentIds: ['f2', 'f4', 'f6'] });
+  const empty = await selectTicketFragments(input, { fetchResponse: async () => response({ topics: Array(9).fill('other') }) });
+  assert.deepEqual(empty, { status: 'empty', fragmentIds: [] });
+  const full = { fragments: Array.from({ length: 24 }, (_, i) => ({ id: 'f' + (i + 1), text: 'Complete visitor paragraph number ' + (i + 1) + '.' })) };
+  const capped = await selectTicketFragments(full, { fetchResponse: async () => response({ topics: Array(24).fill('visit') }) });
+  assert.deepEqual(capped.fragmentIds, ['f1', 'f2', 'f3']);
 });
 
 test('inference deadlines fail softly and explicit cancellation propagates', async () => {

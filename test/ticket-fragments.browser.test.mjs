@@ -7,7 +7,7 @@ import { createStopRefresh } from '../src/stop-refresh-source.mjs';
 test('fallback source quotes remain collapsed, require review and retain their original text and language through RU/EN saves',
   { skip: !process.env.CHROME_BIN, timeout: 30000 }, async t => {
     const { fragments } = JSON.parse(await readFile(new URL('./fixtures/ai-ticket-fragments.json', import.meta.url), 'utf8'));
-    const quote = fragments[0].text, source = 'https://www.openstreetmap.org/node/31', website = 'https://museum.example/';
+    const quote = fragments[0].text + ' Optional guided tour costs an extra 5 EUR.', source = 'https://www.openstreetmap.org/node/31', website = 'https://museum.example/';
     const refresh = createStopRefresh({ query: async () => [{ type: 'node', id: 31, tags: { name: 'Museum', website, wikidata: 'Q31', opening_hours: '24/7' } }],
       readPage: async url => ({ url, html: `<html lang="ja"><main><p>${quote}</p></main></html>` }),
       selectFragments: async () => ({ status: 'ok', fragmentIds: ['f1'] }) });

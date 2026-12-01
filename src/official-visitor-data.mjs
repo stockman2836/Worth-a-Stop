@@ -1,12 +1,13 @@
 import { validSourceUrl } from './stop-verification.mjs';
 
 const plainText = (value, limit) => typeof value === 'string' && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value);
+export const visitorQuoteLimits = Object.freeze({ body: 2000, quote: 3000, count: 24, collection: 18000 });
 export const visitorQuoteText = fact => [...(fact.context ?? []), fact.text].join(' ');
 export function validVisitorQuoteText(fact) {
-  return Boolean(fact && plainText(fact.text, 280) && fact.text.trim() &&
+  return Boolean(fact && plainText(fact.text, visitorQuoteLimits.body) && fact.text.trim() &&
     (fact.context === undefined || Array.isArray(fact.context) && fact.context.length > 0 && fact.context.length <= 6 &&
       fact.context.every(value => plainText(value, 400) && value.trim())) &&
-    visitorQuoteText(fact).length <= 1000);
+    visitorQuoteText(fact).length <= visitorQuoteLimits.quote);
 }
 export const ticketCheckReasons = ['unconfirmed-place', 'unconfirmed-ticket', 'unconfirmed-link', 'unsupported-price', 'unsupported-conditions', 'conflicting-conditions', 'invalid-values', 'not-admission', 'unlinked-origin'];
 export function validTicketDiagnostics(value, source) {
@@ -22,7 +23,7 @@ export function validTicketDiagnostics(value, source) {
         validTicketReferral(page.referral, value.website, page.url)) &&
       ['none', 'unusable', 'supported'].includes(page.schema) &&
       ['facts', 'tables', 'seen', 'linked', 'accepted'].every(field => Number.isInteger(page[field]) && page[field] >= 0 && page[field] <= 1000) &&
-      page.facts <= 3 && page.tables <= 2 && page.accepted <= 6 && page.accepted <= page.linked && page.linked <= page.seen &&
+      page.facts <= visitorQuoteLimits.count && page.tables <= 2 && page.accepted <= 6 && page.accepted <= page.linked && page.linked <= page.seen &&
       Array.isArray(page.reasons) && page.reasons.length <= ticketCheckReasons.length && page.reasons.every(reason => ticketCheckReasons.includes(reason))));
 }
 export function ticketDiagnostics(value, source) {
@@ -83,10 +84,11 @@ export function validOfficialVisitorInfo(value, source) {
   return Boolean(value && /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/[1-9]\d*$/.test(source) && value.source === source &&
     typeof value.website === 'string' && visitorWebsite(value.website) === value.website && ['checked', 'incomplete'].includes(value.state) &&
     Number.isFinite(value.checkedAt) && value.checkedAt >= 0 && value.checkedAt <= Date.now() &&
-    Array.isArray(value.facts) && value.facts.length <= 3 && value.facts.every(fact =>
+    Array.isArray(value.facts) && value.facts.length <= visitorQuoteLimits.count && value.facts.every(fact =>
       validVisitorQuoteText(fact) &&
       typeof fact.language === 'string' && /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(fact.language) &&
       validSourceUrl(fact.url) && new URL(fact.url).origin === new URL(value.website).origin) &&
+    value.facts.reduce((sum, fact) => sum + visitorQuoteText(fact).length, 0) <= visitorQuoteLimits.collection &&
     (value.ticketTables === undefined || Array.isArray(value.ticketTables) && value.ticketTables.length <= 2 &&
       value.ticketTables.every(table => validTicketTable(table) && new URL(table.url).origin === new URL(value.website).origin)) &&
     (value.ticketOffers === undefined || Array.isArray(value.ticketOffers) && value.ticketOffers.length <= 6 &&

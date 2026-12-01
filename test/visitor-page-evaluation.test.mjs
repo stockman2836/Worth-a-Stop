@@ -25,7 +25,7 @@ test('reviewed context must survive in the same source quote while language is r
 
 test('the audit distinguishes extraction, inference gating and model failures without treating unreviewed output as false positives', () => {
   const expected = [{ id: 'entry', text, sourceUrl, language: 'en' }];
-  assert.equal(assessVisitorQuotes([{ ...expected[0], text: 'x'.repeat(281) }], [])[0].stage, 'paragraph-too-long');
+  assert.equal(assessVisitorQuotes([{ ...expected[0], text: 'x'.repeat(2001) }], [])[0].stage, 'paragraph-too-long');
   assert.equal(assessVisitorQuotes(expected, [])[0].stage, 'not-extracted');
   assert.equal(assessVisitorQuotes(expected, [], { candidates: [text] })[0].stage, 'fallback-not-used');
   assert.equal(assessVisitorQuotes(expected, [], { candidates: [text], noModel: true })[0].stage, 'model-disabled');

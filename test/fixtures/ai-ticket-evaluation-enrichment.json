@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "description": "Fictional regression cases for retaining more than three admission conditions and complete long exceptions. Development examples, not an independent accuracy estimate.",
+  "cases": [
+    {
+      "id": "en-complete-admission-conditions",
+      "language": "en",
+      "fragments": [
+        { "id": "f1", "text": "General museum admission costs 20 EUR for adults. The ticket permits one entry on the booked day and must be retained throughout the visit. Temporary exhibitions are excluded from this price. A guided visit is optional and costs an additional 5 EUR. Children under six enter free only when accompanied by an adult; this exception does not apply to school groups." },
+        { "id": "f2", "text": "Students receive reduced museum admission of 10 EUR upon presenting a valid student card." },
+        { "id": "f3", "text": "Parking costs 3 EUR per hour and museum admission is not included." },
+        { "id": "f4", "text": "Visitors with disabilities and one accompanying carer receive free museum admission with proof of eligibility." },
+        { "id": "f5", "text": "Museum admission does not require an advance reservation except for school groups." },
+        { "id": "f6", "text": "Children under fifteen may enter the museum only with an accompanying adult." },
+        { "id": "f7", "text": "The online museum admission ticket is valid for one entry within thirty days of purchase." },
+        { "id": "f8", "text": "Take tram 4 to Museum Square and walk for five minutes to the entrance." }
+      ],
+      "expectedIds": ["f1", "f2", "f4", "f5", "f6", "f7"]
+    },
+    {
+      "id": "ja-four-separate-conditions",
+      "language": "ja",
+      "fragments": [
+        { "id": "f1", "text": "博物館の入館料は一般1,000円、大学生500円です。" },
+        { "id": "f2", "text": "18歳未満の方は入館無料です。入口で年齢を確認できる証明書をご提示ください。" },
+        { "id": "f3", "text": "障害者手帳をお持ちの方と付き添いの方1名は入館無料です。" },
+        { "id": "f4", "text": "入館の事前予約は不要です。ただし団体での見学には予約が必要です。" },
+        { "id": "f5", "text": "駐車場の利用料金は1時間300円です。入館料は含まれません。" }
+      ],
+      "expectedIds": ["f1", "f2", "f3", "f4"]
+    }
+  ]
+}

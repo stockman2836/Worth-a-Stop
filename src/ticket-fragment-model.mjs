@@ -32,7 +32,7 @@ export async function selectTicketFragments(input, { config = localModelConfig()
         result.topics.some(topic => !topics.includes(topic))) return fallback('invalid-response');
     combined.throwIfAborted();if (performance.now() - started >= timeoutMs) return fallback('timeout');
     const fragmentIds = input.fragments.slice(0, catalogue.fragments.length)
-      .filter((_, index) => result.topics[index] === 'visit').slice(0, 3).map(fragment => fragment.id);
+      .filter((_, index) => result.topics[index] === 'visit').map(fragment => fragment.id);
     return { status: fragmentIds.length ? 'ok' : 'empty', fragmentIds };
   } catch {
     signal?.throwIfAborted();return fallback(combined.aborted || performance.now() - started >= timeoutMs ? 'timeout' : 'invalid-response');

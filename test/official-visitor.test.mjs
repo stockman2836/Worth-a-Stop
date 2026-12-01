@@ -21,7 +21,7 @@ test('extracts bounded verbatim visitor quotes, preserving currency, qualificati
   const data = visitorPublication(document(`<html lang="it"><nav><p>Admission tickets €99</p></nav><script>Admission tickets €99</script>
     <p>${ticket}</p><p>${booking}</p><p>Il biglietto di ingresso costa 12 EUR per adulti.</p><p>Admission tickets €100</p>
     <p hidden>Admission tickets €88</p><p>${'Admission tickets cost €45. '.repeat(20)}</p></html>`));
-  assert.equal(data.facts.length, 3);assert.equal(data.facts[0].text, ticket);assert.equal(data.facts[0].language, 'it');
+  assert.equal(data.facts.length, 5);assert.equal(data.facts[0].text, ticket);assert.equal(data.facts[0].language, 'it');
   assert.equal(data.facts[1].text, booking);assert(data.facts.every(fact => !fact.text.includes('€99')));
   assert.equal(visitorPublication(document('<p>Souvenir prices €25.</p><p>The museum has a gift shop.</p><p>Open 9–5.</p>')).facts.length, 0);
   const free = 'The gallery is free to visit. Some exhibitions have an admission charge.';
@@ -81,7 +81,7 @@ test('official snapshots require exact OSM binding, safe source URLs, bounded pl
   assert.equal(visitorWebsite('http://museum.example/#top'), website);
   assert.equal(visitorWebsite('javascript:alert(1)'), null);assert.equal(visitorWebsite('https://a:b@museum.example/'), null);
   for (const bad of [{ website: null }, { source: source + '1' }, { facts: [null] }, { facts: [{ text: ticket, language: 'en', url: 'https://reseller.example/' }] },
-    { facts: [{ text: 'x'.repeat(281), language: 'en', url: website }] }]) assert.equal(validOfficialVisitorInfo(publication(bad), source), false);
+    { facts: [{ text: 'x'.repeat(2001), language: 'en', url: website }] }]) assert.equal(validOfficialVisitorInfo(publication(bad), source), false);
 });
 
 test('review and storage preserve older facts on failure or partial reads, and remove them only after successful checks', async () => {

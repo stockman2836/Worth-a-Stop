@@ -3,12 +3,15 @@ import { renderTicketDiagnostics } from './ticket-diagnostics.mjs';
 
 export function renderPlaceKnowledge(element, place, language, { diagnostics = true } = {}) {
   const open = element.open, entries = placeKnowledge(place, language);
+  const moreOpen = Boolean(element.querySelector('.place-knowledge-more')?.open);
   const report = diagnostics ? renderTicketDiagnostics(place.ticketDiagnostics, place.url, language) : null;
   if (report) report.open = Boolean(element.querySelector('.ticket-diagnostics')?.open);
   element.className = 'place-knowledge'; element.hidden = !entries.length && !report; element.replaceChildren();
   if (element.hidden) return;
   const summary = document.createElement('summary'); summary.textContent = language === 'ru' ? 'О месте' : 'About this place';
   element.append(summary); element.open = open;
+  const extraCount = entries.filter(entry => entry.kind === 'official').length - 3;
+  let officialCount = 0, more;
   for (const entry of entries) {
     const paragraph = document.createElement('p'); paragraph.className = 'place-knowledge-fact';
     paragraph.lang = entry.language;
@@ -49,7 +52,15 @@ export function renderPlaceKnowledge(element, place, language, { diagnostics = t
       venue.textContent = language === 'ru' ? 'По ссылке с сайта места' : 'Linked from the venue website';
       paragraph.append(' · ', venue);
     }
-    element.append(paragraph);
+    if (entry.kind === 'official' && ++officialCount > 3) {
+      if (!more) {
+        more = document.createElement('details'); more.className = 'place-knowledge-more'; more.open = moreOpen;
+        const label = document.createElement('summary'); label.lang = language;
+        label.textContent = language === 'ru' ? `Ещё условия с сайта (${extraCount})` : `More website conditions (${extraCount})`;
+        more.append(label); element.append(more);
+      }
+      more.append(paragraph);
+    } else element.append(paragraph);
   }
   const dates = [...new Map(entries.map(entry => [entry.publisher, entry])).values()];
   const note = document.createElement('p'); note.className = 'place-knowledge-date';

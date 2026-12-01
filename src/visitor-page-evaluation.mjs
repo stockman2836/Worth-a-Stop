@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { load } from 'cheerio';
-import { visitorWebsite } from './official-visitor-data.mjs';
+import { visitorWebsite, visitorQuoteLimits } from './official-visitor-data.mjs';
 import { visitorPublication, createOfficialVisitorReader } from './official-visitor.mjs';
 import { localModelConfig, warmLocalModel } from './local-model.mjs';
 import { selectTicketFragments } from './ticket-fragment-model.mjs';
@@ -77,7 +77,7 @@ export function assessVisitorQuotes(expected, facts, { candidates = [], sent = [
     const candidate = candidates.some(text => text.includes(item.text)), sentToModel = sent.some(text => text.includes(item.text));
     let stage = null;
     if (!retained) {
-      if (item.text.length > 280 && !body.length) stage = 'paragraph-too-long';
+      if (item.text.length > visitorQuoteLimits.body && !body.length) stage = 'paragraph-too-long';
       else if (item.context?.length && !candidates.some(text => [item.text, ...item.context].every(value => text.includes(value)))) stage = 'context-not-extracted';
       else if (!candidate && !body.length) stage = 'not-extracted';
       else if (!sentToModel) stage = noModel ? 'model-disabled' : 'fallback-not-used';

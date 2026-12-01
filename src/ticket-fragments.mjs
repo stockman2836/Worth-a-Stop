@@ -2,7 +2,8 @@ import { ticketMerchandise } from './ticket-language.mjs';
 import { visitorPassages, visitorPassageText, spreadVisitorPassages } from './visitor-passages.mjs';
 import { validVisitorQuoteText } from './official-visitor-data.mjs';
 
-const cleanText = value => typeof value === 'string' && value.length >= 12 && value.length <= 280 && !/[\u0000-\u001f\u007f]/.test(value);
+export const ticketFragmentTextLimit = 1000;
+const cleanText = value => typeof value === 'string' && value.length >= 12 && value.length <= ticketFragmentTextLimit && !/[\u0000-\u001f\u007f]/.test(value);
 // Whole paragraphs can describe admission and an optional tour surcharge.
 // Tour-product restrictions belong to structured offers, not paragraph gating.
 export const candidateTicketText = text => cleanText(text) && !ticketMerchandise.test(text);
@@ -10,10 +11,11 @@ export function validTicketFragmentInput(input) {
   return Boolean(input && Object.keys(input).length === 1 && Array.isArray(input.fragments) && input.fragments.length <= 24 &&
     new Set(input.fragments.map(fragment => fragment?.id)).size === input.fragments.length &&
     input.fragments.every(fragment => fragment && Object.keys(fragment).length === 2 && typeof fragment.id === 'string' && /^f(?:[1-9]|1\d|2[0-4])$/.test(fragment.id) && cleanText(fragment.text)) &&
-    new TextEncoder().encode(JSON.stringify(input)).length <= 6000);
+    new TextEncoder().encode(JSON.stringify(input)).length <= 6000 &&
+    new TextEncoder().encode(JSON.stringify({ fragments: input.fragments.map(({ text }) => ({ id: 'p0000000000', text })) })).length <= 6000);
 }
 export function validFragmentSelection(result, input) {
-  return Boolean(result && Object.keys(result).length === 1 && Array.isArray(result.fragmentIds) && result.fragmentIds.length <= 3 &&
+  return Boolean(result && Object.keys(result).length === 1 && Array.isArray(result.fragmentIds) && result.fragmentIds.length <= 24 &&
     new Set(result.fragmentIds).size === result.fragmentIds.length && result.fragmentIds.every(id => input.fragments.some(fragment => fragment.id === id)));
 }
 

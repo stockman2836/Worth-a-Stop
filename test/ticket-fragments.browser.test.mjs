@@ -7,9 +7,10 @@ import { createStopRefresh } from '../src/stop-refresh-source.mjs';
 test('fallback source quotes remain collapsed, require review and retain their original text and language through RU/EN saves',
   { skip: !process.env.CHROME_BIN, timeout: 30000 }, async t => {
     const { fragments } = JSON.parse(await readFile(new URL('./fixtures/ai-ticket-fragments.json', import.meta.url), 'utf8'));
-    const quote = fragments[0].text + ' Optional guided tour costs an extra 5 EUR.', source = 'https://www.openstreetmap.org/node/31', website = 'https://museum.example/';
+    const quote = fragments[0].text + ' Please retain this document during the visit.'.repeat(7) + ' Optional guided tour costs an extra 5 EUR.', source = 'https://www.openstreetmap.org/node/31', website = 'https://museum.example/';
+    const ordinary = Array.from({ length: 4 }, (_, index) => `<p>Admission for category ${index} costs ${index + 10} EUR.</p>`).join('');
     const refresh = createStopRefresh({ query: async () => [{ type: 'node', id: 31, tags: { name: 'Museum', website, wikidata: 'Q31', opening_hours: '24/7' } }],
-      readPage: async url => ({ url, html: `<html lang="ja"><main><p>${quote}</p></main></html>` }),
+      readPage: async url => ({ url, html: `<html lang="ja"><main>${ordinary}<p>${quote}</p></main></html>` }),
       selectFragments: async () => ({ status: 'ok', fragmentIds: ['f1'] }) });
     const payload = await refresh({ timeZone: 'UTC', items: [{ key: '0', type: 'osm', url: source }] });
     const { evaluate, errors } = await browserHarness(t);
@@ -27,10 +28,16 @@ test('fallback source quotes remain collapsed, require review and retain their o
       store.refresh('2030-06-10',result.stops,[old]);
       for(const language of ['ru','en']){
         const saved=itineraryStore(89116,localStorage).read('2030-06-10').stops[0];
+        check(saved.officialInfo.facts.length===5,'All ordinary and model-selected conditions must survive saving');
         const details=document.createElement('details');renderPlaceKnowledge(details,saved,language);
         document.querySelector('#results').replaceChildren(details);
         check(!details.open,'Extra visitor information should remain collapsed');details.open=true;
-        check(details.querySelector('p[lang=ja]')?.firstChild.textContent==='«'+quote+'»','Source text and original language must survive UI language changes');
+        const more=details.querySelector('.place-knowledge-more');
+        check(more&&!more.open,'Additional conditions should remain accessible without expanding the initial source panel');more.open=true;
+        check(more.querySelectorAll('p[lang=ja]').length===2,'Conditions beyond the first three must stay available');
+        check([...more.querySelectorAll('p[lang=ja]')].some(node=>node.firstChild.textContent==='«'+quote+'»'),'The entire long source quote and original language must survive UI language changes');
+        check(more.querySelector('summary').textContent===(language==='ru'?'Ещё условия с сайта (2)':'More website conditions (2)'),'Additional conditions must have a localized disclosure');
+        renderPlaceKnowledge(details,saved,language);check(details.querySelector('.place-knowledge-more').open,'Rerendering must preserve an opened conditions section');
         check(details.querySelector('a[href="https://museum.example/"]'),'The original source must remain linked');
         check(details.textContent.includes('(JA)'),'The source language must be labelled');
         check(!details.querySelector('table')&&!details.textContent.includes('qwen'),'An excerpt must not become a universal structured price or model UI');

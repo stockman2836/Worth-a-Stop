@@ -43,7 +43,7 @@ test('candidate paragraphs retain complete text and omit hidden content, tables,
     <p hidden>Do not expose hidden instructions.</p><section aria-hidden="true"><p>Hidden account instructions.</p></section>
     <form><p>Private account name and email.</p></form><p><input value="private">Private visitor form contents.</p>
     <table><tr><td><p>Unsupported adult tariff 15 EUR.</p></td></tr></table><p>Entry conditions<sup>1</sup></p><p>Entry conditions*</p>
-    <p>Entry <a href="#missing">conditions</a></p><p>${'x'.repeat(281)}</p><p>The gift shop sells postcards for 2 EUR.</p>
+    <p>Entry <a href="#missing">conditions</a></p><p>${'x'.repeat(1001)}</p><p>The gift shop sells postcards for 2 EUR.</p>
     <aside><p>Unrelated side promotions.</p></aside><p>One full condition.<br>Reservation remains required.</p></main>`;
   assert.deepEqual(ticketFragmentTexts(load(html)), [quote, 'One full condition. Reservation remains required.']);
   assert.equal(ticketFragmentTexts(load('<main>' + Array.from({ length: 30 }, (_, i) => `<p>Whole paragraph number ${i}.</p>`).join('') + '</main>')).length, 24);
@@ -75,24 +75,24 @@ test('invalid topics, wrong decision counts, invented fields and incomplete or o
   for (const reply of [new Response('x'.repeat(33000)), Response.json({ done: false, message: { content: '{"fragmentIds":["f1"]}' } }),
     Response.json({ done: true, done_reason: 'length', message: { content: '{"fragmentIds":["f1"]}' } }), new Response(null, { status: 503 })])
     assert.equal((await selectTicketFragments({ fragments }, { fetchResponse: async () => reply })).status, 'unavailable');
-  for (const input of [{ fragments: [{ id: 'f1', text: 'x'.repeat(281) }] }, { fragments, history: ['private'] },
+  for (const input of [{ fragments: [{ id: 'f1', text: 'x'.repeat(1001) }] }, { fragments, history: ['private'] },
     { fragments: Array.from({ length: 10 }, (_, i) => ({ id: 'f' + (i + 1), text: '入'.repeat(280) })) },
     { fragments: [fragments[0], fragments[0]] }, { fragments: Array.from({ length: 25 }, (_, i) => ({ id: 'f' + (i + 1), text: quote })) }]) {
     assert.equal(validTicketFragmentInput(input), false);await assert.rejects(selectTicketFragments(input), /Invalid ticket fragments/);
   }
 });
 
-test('topic decisions map only venue visits back to source IDs and keep the three-quote limit', async () => {
+test('topic decisions retain every selected venue condition within the bounded input', async () => {
   const input = { fragments: Array.from({ length: 9 }, (_, i) => ({ id: 'f' + (i + 1), text: 'Complete source paragraph number ' + (i + 1) + '.' })) };
   const result = await selectTicketFragments(input, { fetchResponse: async () => response({ topics: [
     'parking', 'visit', 'restaurant', 'visit', 'tour', 'visit', 'shop', 'visit', 'other',
   ] }) });
-  assert.deepEqual(result, { status: 'ok', fragmentIds: ['f2', 'f4', 'f6'] });
+  assert.deepEqual(result, { status: 'ok', fragmentIds: ['f2', 'f4', 'f6', 'f8'] });
   const empty = await selectTicketFragments(input, { fetchResponse: async () => response({ topics: Array(9).fill('other') }) });
   assert.deepEqual(empty, { status: 'empty', fragmentIds: [] });
   const full = { fragments: Array.from({ length: 24 }, (_, i) => ({ id: 'f' + (i + 1), text: 'Complete visitor paragraph number ' + (i + 1) + '.' })) };
   const capped = await selectTicketFragments(full, { fetchResponse: async () => response({ topics: Array(24).fill('visit') }) });
-  assert.deepEqual(capped.fragmentIds, ['f1', 'f2', 'f3']);
+  assert.deepEqual(capped.fragmentIds, full.fragments.map(fragment => fragment.id));
 });
 
 test('inference deadlines fail softly and explicit cancellation propagates', async () => {

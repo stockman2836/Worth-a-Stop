@@ -46,15 +46,15 @@ test('context never qualifies an unrelated priced body or gets truncated to fit 
   assert.deepEqual(visitorPublication(document(long)).facts, []);
   assert.deepEqual(ticketFragmentCandidates(load(long)), []);
   assert.equal(validVisitorQuoteText({ text: 'x'.repeat(270), context: ['Children under 6'] }), true);
-  assert.equal(validVisitorQuoteText({ text: 'x'.repeat(280), context: Array(3).fill('h'.repeat(240)) }), false);
+  assert.equal(validVisitorQuoteText({ text: 'x'.repeat(2000), context: Array(3).fill('h'.repeat(400)) }), false);
   for (const context of [[], [''], ['x\n'], Array(7).fill('Age')])
     assert.equal(validVisitorQuoteText({ text: 'General admission is free.', context }), false);
 });
 
 test('a long published heading can be saved intact without widening the model input budget', () => {
-  const heading = 'Published audience eligibility '.repeat(10).trim();
-  const html = `<main><h2>${heading}</h2><p>General admission is free.</p></main>`;
-  assert.deepEqual(visitorPublication(document(html)).facts[0].context, [heading]);
+  const heading = 'Published audience eligibility '.repeat(12).trim();
+  const html = `<main><h1>${heading}</h1><h2>${heading}</h2><h3>${heading}</h3><p>General admission is free.</p></main>`;
+  assert.deepEqual(visitorPublication(document(html)).facts[0].context, [heading, heading, heading]);
   assert.deepEqual(ticketFragmentCandidates(load(html)), []);
 });
 

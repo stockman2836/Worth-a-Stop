@@ -1,6 +1,31 @@
 import { validSourceUrl } from './stop-verification.mjs';
 
 const plainText = (value, limit) => typeof value === 'string' && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value);
+export const ticketCheckReasons = ['unconfirmed-place', 'unconfirmed-ticket', 'unconfirmed-link', 'unsupported-price', 'unsupported-conditions', 'conflicting-conditions', 'invalid-values', 'not-admission', 'unlinked-origin'];
+export function validTicketDiagnostics(value, source) {
+  return Boolean(value && value.source === source && /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/[1-9]\d*$/.test(source) &&
+    Number.isFinite(value.checkedAt) && value.checkedAt >= 0 && value.checkedAt <= Date.now() &&
+    ['checked', 'no-website', 'osm-unavailable', 'not-started'].includes(value.state) &&
+    (value.website === null || typeof value.website === 'string' && visitorWebsite(value.website) === value.website) &&
+    typeof value.limited === 'boolean' && Array.isArray(value.pages) && value.pages.length <= 5 && value.pages.every(page =>
+      page && validSourceUrl(page.url) && ['venue', 'provider'].includes(page.kind) && ['read', 'unavailable', 'blocked', 'deadline', 'not-read'].includes(page.state) &&
+      Number.isFinite(page.checkedAt) && page.checkedAt >= 0 && page.checkedAt <= value.checkedAt &&
+      (page.finalUrl === undefined || validSourceUrl(page.finalUrl) && new URL(page.finalUrl).origin === new URL(page.url).origin) &&
+      value.website !== null && (page.kind === 'venue' ? new URL(page.url).origin === new URL(value.website).origin && page.referral === undefined :
+        validTicketReferral(page.referral, value.website, page.url)) &&
+      ['none', 'unusable', 'supported'].includes(page.schema) &&
+      ['facts', 'tables', 'seen', 'linked', 'accepted'].every(field => Number.isInteger(page[field]) && page[field] >= 0 && page[field] <= 1000) &&
+      page.facts <= 3 && page.tables <= 2 && page.accepted <= 6 && page.accepted <= page.linked && page.linked <= page.seen &&
+      Array.isArray(page.reasons) && page.reasons.length <= ticketCheckReasons.length && page.reasons.every(reason => ticketCheckReasons.includes(reason))));
+}
+export function ticketDiagnostics(value, source) {
+  if (!validTicketDiagnostics(value, source)) return undefined;
+  return { source, website: value.website, state: value.state, checkedAt: value.checkedAt, limited: value.limited,
+    pages: value.pages.map(page => ({ url: page.url, kind: page.kind, state: page.state, checkedAt: page.checkedAt, schema: page.schema,
+      facts: page.facts, tables: page.tables, seen: page.seen, linked: page.linked, accepted: page.accepted, reasons: [...page.reasons],
+      ...(page.finalUrl && { finalUrl: page.finalUrl }), ...(page.referral && { referral: { from: page.referral.from, to: page.referral.to } }),
+    })) };
+}
 export const ticketOfferFields = ['category', 'validFrom', 'validThrough', 'priceValidUntil', 'availabilityStarts', 'availabilityEnds', 'availability', 'valueAddedTaxIncluded'];
 export const ticketAvailability = ['InStock', 'SoldOut', 'OutOfStock', 'LimitedAvailability', 'PreOrder', 'PreSale', 'Discontinued', 'InStoreOnly', 'OnlineOnly', 'BackOrder', 'Reserved'];
 export function validTicketDate(value) {

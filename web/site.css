@@ -650,6 +650,13 @@ footer { border-top: 1px solid var(--line); font-size: .75rem; opacity: .9; }
 .place-knowledge .place-knowledge-date { color: var(--muted); font-size: .8125rem; line-height: 1.5; }
 .place-knowledge a { text-underline-offset: .15rem; }
 .place-knowledge { min-width: 0; overflow-wrap: anywhere; }
+#results .ticket-diagnostics > summary { font-size: .875rem; line-height: 1.5; padding-block: .6rem; color: var(--secondary); }
+.ticket-diagnostics { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.ticket-diagnostics p { font-size: .875rem; line-height: 1.6; margin-block: .5rem; }
+.ticket-diagnostics .ticket-check-date { font-size: .8125rem; color: var(--muted); }
+.ticket-diagnostics-list { list-style: none; padding: 0; }
+.ticket-diagnostics-list > li { border-top: 1px solid var(--line); padding-block: .6rem; }
+.ticket-diagnostics a { font-size: .875rem; }
 .ticket-publication { margin: .8rem 0; min-width: 0; }
 .ticket-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: .5rem; }
 .ticket-publication table { width: 100%; border-collapse: collapse; font-size: .875rem; line-height: 1.5; }

@@ -107,12 +107,20 @@ export function createStopRefresh({ query = overpassQuery, readPage = page, now 
       }
     }
     await Promise.all([visitorWorker(), visitorWorker()]);
-    for (const [key, value] of results) if (value.state === 'checked') {
+    for (const [key, value] of results) {
+      const source = request.items.find(item => item.key === key).url;
+      if (!osm.test(source)) continue;
+      if (value.state !== 'checked') {
+        results.set(key, { ...value, ticketDiagnostics: { source, website: null, checkedAt: value.checkedAt, state: 'osm-unavailable', limited: false, pages: [] } });continue;
+      }
       const publication = publications.get(value.website);
       const { identity, ...record } = value;
-      const { ticketOffersBySource, ...snapshot } = publication ?? {};
+      const { ticketOffersBySource, ticketDiagnosticsBySource, ...snapshot } = publication ?? {};
       const offers = ticketOffersBySource?.get(identity?.source);
-      results.set(key, { ...record, officialInfo: publication ? { ...snapshot, source: request.items.find(item => item.key === key).url,
+      const diagnostics = ticketDiagnosticsBySource?.get(source) ?? { source, website: value.website ?? null,
+        checkedAt: publication?.checkedAt ?? value.checkedAt, state: value.website ? 'not-started' : 'no-website',
+        limited: Boolean(value.website && visitorSignal.aborted), pages: [] };
+      results.set(key, { ...record, ticketDiagnostics: diagnostics, officialInfo: publication ? { ...snapshot, source,
         ...(offers?.length && { ticketOffers: offers }) } : null });
     }
     const urls = [...new Set(request.items.filter(item => item.type === 'event').map(item => item.url))];

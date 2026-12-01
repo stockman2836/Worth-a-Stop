@@ -5,6 +5,7 @@ import { placeName } from './place-name.mjs';
 import { localInstant } from './opening-hours.mjs';
 import { iconLabel } from './icons.mjs';
 import { renderPlaceKnowledge } from './place-knowledge.mjs';
+import { renderTicketDiagnostics } from './ticket-diagnostics.mjs';
 
 const copy = {
   ru: { title: 'Актуальны ли выбранные остановки?', check: 'Проверить данные источников', cancel: 'Отменить', apply: 'Сохранить проверенные данные',
@@ -88,12 +89,14 @@ export function stopRefreshPanel(city, language, itinerary, signal) {
             JSON.stringify(old.officialInfo) !== JSON.stringify(next.officialInfo)) {
           for (const [stop, caption] of [[old, language === 'ru' ? 'Было' : 'Before'], [next, language === 'ru' ? 'Стало' : 'After']]) {
             const title = document.createElement('p'); title.textContent = caption;
-            const knowledge = document.createElement('details'); renderPlaceKnowledge(knowledge, { ...stop, reference: undefined }, language);
+            const knowledge = document.createElement('details'); renderPlaceKnowledge(knowledge, { ...stop, reference: undefined }, language, { diagnostics: false });
             knowledge.open = true;
             if (knowledge.hidden) title.textContent += language === 'ru' ? ': сведения не указаны' : ': not specified';
             item.append(title, knowledge);
           }
         }
+        const diagnostics = old.type === 'place' && renderTicketDiagnostics(row.ticketDiagnostics, old.url, language);
+        if (diagnostics) item.append(diagnostics);
         if (['unavailable', 'incomplete'].includes(row.officialState)) {
           const note = document.createElement('p');
           note.textContent = language === 'ru' ? 'Сайт места прочитан не полностью. Прежние сведения не удаляются из-за недоступности страницы.' :

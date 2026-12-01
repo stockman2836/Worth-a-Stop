@@ -16,6 +16,7 @@ export function visitorPublication(document) {
   const language = ($('html').attr('lang') || 'und').trim();
   const sourceLanguage = /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und';
   const graph = offerGraph($, document, sourceLanguage);
+  const schema = graph ? 'supported' : $('script[type="application/ld+json"]').length ? 'unusable' : 'none';
   $('script,style,noscript,template,[hidden],[aria-hidden="true"]').remove();
   const referrals = ticketReferrals($, document);
   const facts = [], links = new Set();
@@ -41,26 +42,44 @@ export function visitorPublication(document) {
   }
   const tables = ticketTables($, document, sourceLanguage);
   // Graphs stay in the server reader cache, never in the browser snapshot.
-  return { facts, links: [...links].slice(0, 2), ...(tables.length && { ticketTables: tables }), ...(graph && { offerGraph: graph }),
+  return { facts, schema, links: [...links].slice(0, 2), ...(tables.length && { ticketTables: tables }), ...(graph && { offerGraph: graph }),
     ...(referrals.length && { ticketReferrals: referrals }) };
 }
 
-export function createOfficialVisitorReader({ readPage = page, now = Date.now } = {}) {
+export function createOfficialVisitorReader({ readPage = page, now = Date.now, timeout = 9000 } = {}) {
   const cache = new Map();
   function bind(entry, identity, website) {
-    const offers = [...new Map(entry.graphs.flatMap(({ graph, referral }) => ticketOffers(graph, identity, website, { referral })).map(offer => [JSON.stringify(offer), offer])).values()].slice(0, 6);
-    return { ...entry.value, ...(offers.length && { ticketOffers: offers }) };
+    const pages = entry.pages.map(page => ({ ...page, reasons: [] }));let limited = entry.limited;
+    const found = entry.graphs.flatMap(({ graph, referral, pageIndex }) => {
+      const diagnostics = {}, offers = ticketOffers(graph, identity, website, { referral, diagnostics });
+      if (identity) Object.assign(pages[pageIndex], { seen: diagnostics.seen, linked: diagnostics.linked, accepted: diagnostics.accepted, reasons: diagnostics.reasons });
+      limited ||= Boolean(diagnostics.limited);return offers;
+    });
+    const unique = [...new Map(found.map(offer => [JSON.stringify(offer), offer])).values()], offers = unique.slice(0, 6);
+    return { ...entry.value, ...(offers.length && { ticketOffers: offers }), ...(identity && { ticketDiagnostics: {
+      source: identity.source, website, state: 'checked', checkedAt: entry.value.checkedAt, limited: limited || unique.length > 6, pages,
+    } }) };
   }
   function project(entry, website, identity, identities) {
     if (!identities) return bind(entry, identity, website);
-    return { ...entry.value, ticketOffersBySource: new Map(identities.map(identity => [identity.source, bind(entry, identity, website).ticketOffers ?? []])) };
+    const values = identities.map(identity => [identity.source, bind(entry, identity, website)]);
+    return { ...entry.value, ticketOffersBySource: new Map(values.map(([source, value]) => [source, value.ticketOffers ?? []])),
+      ticketDiagnosticsBySource: new Map(values.map(([source, value]) => [source, value.ticketDiagnostics])) };
   }
   return async (website, { signal, identity, identities } = {}) => {
     signal?.throwIfAborted();
     const saved = cache.get(website);
     if (saved?.expires > now()) return project(saved, website, identity, identities);
-    const taskSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(9000)]);
-    const facts = [], tables = [], graphs = [], referrals = [], seen = new Set([website]);
+    const taskSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(Math.min(timeout, 9000))]);
+    const facts = [], tables = [], graphs = [], pages = [], referrals = [], seen = new Set([website]);
+    const record = (url, kind, state, document, publication, referral) => {
+      const index = pages.length;
+      pages.push({ url, kind, state, checkedAt: now(), schema: publication?.schema ?? 'none',
+        facts: kind === 'venue' ? publication?.facts.length ?? 0 : 0, tables: kind === 'venue' ? publication?.ticketTables?.length ?? 0 : 0,
+        seen: 0, linked: 0, accepted: 0, reasons: [], ...(document && { finalUrl: document.url.href }), ...(referral && { referral }) });
+      return index;
+    };
+    const failure = error => taskSignal.aborted ? 'deadline' : error?.code === 'UNLINKED_ORIGIN' ? 'blocked' : 'unavailable';
     let failed = false, read = false;
     const queue = [website];
     while (queue.length && !taskSignal.aborted) {
@@ -68,33 +87,36 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now } 
       try {
         const document = await readPage(new URL(url), 0, { signal: taskSignal, allowedOrigins: [new URL(website).origin] });
         taskSignal.throwIfAborted();
-        if (document.url.origin !== new URL(website).origin) throw Error('Website redirected outside source');
+        if (document.url.origin !== new URL(website).origin) throw Object.assign(Error('Website redirected outside source'), { code: 'UNLINKED_ORIGIN' });
         read = true;
         const publication = visitorPublication(document);
-        if (publication.offerGraph) graphs.push({ graph: publication.offerGraph });
+        const pageIndex = record(url, 'venue', 'read', document, publication);
+        if (publication.offerGraph) graphs.push({ graph: publication.offerGraph, pageIndex });
         for (const referral of publication.ticketReferrals ?? []) if (referrals.length < 2 && !referrals.some(previous => previous.to === referral.to)) referrals.push(referral);
         for (const fact of publication.facts) if (!facts.some(previous => previous.text === fact.text) && facts.length < 3) facts.push(fact);
         for (const table of publication.ticketTables ?? []) if (tables.length < 2 && !tables.some(previous =>
           JSON.stringify([previous.title, previous.headers, previous.rows, previous.notes]) === JSON.stringify([table.title, table.headers, table.rows, table.notes]))) tables.push(table);
         if (url === website) for (const link of publication.links) if (!seen.has(link)) { seen.add(link); queue.push(link); }
-      } catch { signal?.throwIfAborted(); failed = true; }
+      } catch (error) { signal?.throwIfAborted(); failed = true;record(url, 'venue', failure(error)); }
     }
+    for (const url of queue) record(url, 'venue', 'not-read');
     for (const referral of referrals) {
-      if (taskSignal.aborted) { failed = true;break; }
+      if (taskSignal.aborted) { failed = true;record(referral.to, 'provider', 'not-read', undefined, undefined, referral);continue; }
       try {
         const origin = new URL(referral.to).origin;
         const document = await readPage(new URL(referral.to), 0, { signal: taskSignal, allowedOrigins: [origin] });
         taskSignal.throwIfAborted();
-        if (document.url.origin !== origin) throw Error('Unlinked ticket-provider redirect');
+        if (document.url.origin !== origin) throw Object.assign(Error('Unlinked ticket-provider redirect'), { code: 'UNLINKED_ORIGIN' });
         const publication = visitorPublication(document);
-        if (publication.offerGraph) graphs.push({ graph: publication.offerGraph, referral });
-      } catch { signal?.throwIfAborted(); failed = true; }
+        const pageIndex = record(referral.to, 'provider', 'read', document, publication, referral);
+        if (publication.offerGraph) graphs.push({ graph: publication.offerGraph, referral, pageIndex });
+      } catch (error) { signal?.throwIfAborted(); failed = true;record(referral.to, 'provider', failure(error), undefined, undefined, referral); }
     }
     signal?.throwIfAborted();
     const value = { website, state: !read ? 'unavailable' : failed || taskSignal.aborted ? 'incomplete' : 'checked', checkedAt: now(), facts,
       ...(tables.length && { ticketTables: tables }) };
     if (cache.size >= 200) cache.delete(cache.keys().next().value);
-    const entry = { value, graphs, expires: now() + (value.state === 'checked' ? 600000 : 60000) };
+    const entry = { value, graphs, pages, limited: taskSignal.aborted || pages.some(page => page.state === 'not-read'), expires: now() + (value.state === 'checked' ? 600000 : 60000) };
     cache.set(website, entry);
     return project(entry, website, identity, identities);
   };

@@ -2,7 +2,7 @@ import { itineraryStop } from './itinerary.mjs';
 import { verification, validSourceUrl } from './stop-verification.mjs';
 import { pauseVenue } from './planned-pause.mjs';
 import { validVisitorInfo } from './place-knowledge-data.mjs';
-import { validOfficialVisitorInfo } from './official-visitor-data.mjs';
+import { validOfficialVisitorInfo, validTicketDiagnostics } from './official-visitor-data.mjs';
 
 export async function refreshSelectedStops(stops, timeZone, { signal, fetchResponse = fetch, now = Date.now, placesOnly = false } = {}) {
   const selected = stops.flatMap((stop, index) => stop.completed || placesOnly && stop.type !== 'place' || stop.type === 'pause' && !pauseVenue(stop) ? [] :
@@ -32,7 +32,10 @@ export async function refreshSelectedStops(stops, timeZone, { signal, fetchRespo
             check.state === 'checked' && item.type === 'event' && check.availability === 'available' && !Object.hasOwn(check, 'start') ||
             Object.hasOwn(check, 'start') && (!Number.isFinite(check.start) || !Number.isFinite(check.end) || check.end <= check.start)) throw Error('Invalid check');
       }
-      for (const check of data.checks) checks.set(check.key, check);
+      for (const check of data.checks) {
+        const { ticketDiagnostics, ...record } = check;
+        checks.set(check.key, { ...record, ...(validTicketDiagnostics(ticketDiagnostics, check.url) && { ticketDiagnostics }) });
+      }
     } catch { signal?.throwIfAborted(); for (const item of batch) checks.set(item.key, { ...item, state: 'unavailable', checkedAt: now() }); }
   }
   signal?.throwIfAborted();
@@ -43,6 +46,7 @@ export async function refreshSelectedStops(stops, timeZone, { signal, fetchRespo
     const info = verification({ state: check.state, attemptedAt: now(), confirmedAt: confirmed ? check.checkedAt : stop.verification?.confirmedAt ?? null,
       availability: confirmed ? check.availability : stop.verification?.availability ?? 'unknown', source: check.url });
     const changed = { ...stop, verification: info };
+    if (stop.type === 'place' && check.ticketDiagnostics) changed.ticketDiagnostics = check.ticketDiagnostics;
     if (confirmed && stop.type === 'event' && Number.isFinite(check.start)) { changed.start = check.start; changed.end = check.end; }
     if (confirmed && stop.type !== 'event' && Object.hasOwn(check, 'hours')) {
       changed.hours = check.hours;
@@ -57,7 +61,7 @@ export async function refreshSelectedStops(stops, timeZone, { signal, fetchRespo
       if (pauseVenue(stop)) changed[stop.pauseKind === 'rest' ? 'restVenue' : 'mealVenue'] = { ...pauseVenue(stop), hours: check.hours };
     }
     const next = { ...itineraryStop(changed, stop.type), duration: stop.duration };
-    rows.push({ before: stop, after: next, state: check.state, officialState: check.officialInfo?.state,
+    rows.push({ before: stop, after: next, state: check.state, officialState: check.officialInfo?.state, ticketDiagnostics: check.ticketDiagnostics,
       changed: stop.hours !== next.hours || stop.start !== next.start ||
       stop.end !== next.end || (stop.verification?.availability ?? 'unknown') !== info.availability ||
       stop.visitorInfo?.fee !== next.visitorInfo?.fee || stop.visitorInfo?.reservation !== next.visitorInfo?.reservation ||

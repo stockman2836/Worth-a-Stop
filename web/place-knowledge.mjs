@@ -1,9 +1,12 @@
 import { placeKnowledge } from './place-knowledge-data.mjs';
+import { renderTicketDiagnostics } from './ticket-diagnostics.mjs';
 
-export function renderPlaceKnowledge(element, place, language) {
+export function renderPlaceKnowledge(element, place, language, { diagnostics = true } = {}) {
   const open = element.open, entries = placeKnowledge(place, language);
-  element.className = 'place-knowledge'; element.hidden = !entries.length; element.replaceChildren();
-  if (!entries.length) return;
+  const report = diagnostics ? renderTicketDiagnostics(place.ticketDiagnostics, place.url, language) : null;
+  if (report) report.open = Boolean(element.querySelector('.ticket-diagnostics')?.open);
+  element.className = 'place-knowledge'; element.hidden = !entries.length && !report; element.replaceChildren();
+  if (element.hidden) return;
   const summary = document.createElement('summary'); summary.textContent = language === 'ru' ? 'О месте' : 'About this place';
   element.append(summary); element.open = open;
   for (const entry of entries) {
@@ -50,5 +53,6 @@ export function renderPlaceKnowledge(element, place, language) {
   note.textContent = dates.map(entry => entry.publisher + ': ' + (entry.checkedAt === null ?
     (language === 'ru' ? 'дата получения не указана' : 'retrieval date unavailable') :
     (language === 'ru' ? 'получено ' : 'retrieved ') + date.format(entry.checkedAt))).join(' · ');
-  element.append(note);
+  if (dates.length) element.append(note);
+  if (report) element.append(report);
 }

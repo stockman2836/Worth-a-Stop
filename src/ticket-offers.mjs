@@ -40,7 +40,9 @@ export function offerGraph($, document, language) {
   return nodes.length ? { nodes, url: document.url.href, language } : null;
 }
 
-export function ticketOffers(graph, identity, website, { referral } = {}) {
+export function ticketOffers(graph, identity, website, { referral, diagnostics } = {}) {
+  const reject = reason => { if (diagnostics && !diagnostics.reasons.includes(reason)) diagnostics.reasons.push(reason);return null; };
+  if (diagnostics) Object.assign(diagnostics, { seen: 0, linked: 0, accepted: 0, limited: false, reasons: [] });
   if (!graph || !/^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/[1-9]\d*$/.test(identity?.source)) return [];
   const sourceOrigin = new URL(website).origin, publicationOrigin = new URL(graph.url).origin;
   if (referral === undefined ? publicationOrigin !== sourceOrigin : !validTicketReferral(referral, website, graph.url)) return [];
@@ -72,8 +74,14 @@ export function ticketOffers(graph, identity, website, { referral } = {}) {
       [node.url, node['@id']].some(value => typeof value === 'string' && canonical(key(value, base)) === canonical(website));
   }
   const placeNodes = graph.nodes.filter(node => (placeTypes.some(name => type(node, name)) || type(node, 'Organization')) && !['Product', 'Service', 'Event', 'Trip'].some(name => type(node, name)));
+  if (diagnostics) {
+    diagnostics.seen = graph.nodes.filter(node => type(node, 'Offer') || type(node, 'AggregateOffer')).length;
+    if (diagnostics.seen && !placeNodes.some(matches)) reject('unconfirmed-place');
+    if (graph.nodes.some(node => type(node, 'AggregateOffer'))) reject('unsupported-price');
+  }
   const attached = new Set(placeNodes.filter(matches).flatMap(node => list(node.offers).map(resolve).filter(Boolean)));
   const wrapperCache = new Map();
+  const wrapperReasons = new Map();
   const sameNode = (left, right) => { const node = resolve(left);return Boolean(node && node === resolve(right)); };
   const pageReference = (value, page) => typeof value === 'string' ? key(value, base) === key(page['@id'] ?? page.url ?? base, base) : sameNode(value, page);
   const landingPages = referral ? graph.nodes.filter(node => (type(node, 'WebPage') || type(node, 'ItemPage')) &&
@@ -92,18 +100,19 @@ export function ticketOffers(graph, identity, website, { referral } = {}) {
     if (!node) return null;
     if (wrapperCache.has(node)) return wrapperCache.get(node) ? node : null;
     wrapperCache.set(node, false);
-    if (!(type(node, 'Product') || type(node, 'Service')) || ['Event', 'Trip', 'TouristTrip', 'ProductGroup'].some(name => type(node, name)) ||
-        [...unsupportedTerms, 'price', 'priceCurrency', 'priceSpecification', 'businessFunction'].some(field => node[field] !== undefined)) return null;
+    const invalid = reason => { wrapperReasons.set(node, reason);return null; };
+    if (!(type(node, 'Product') || type(node, 'Service')) || ['Event', 'Trip', 'TouristTrip', 'ProductGroup'].some(name => type(node, name))) return invalid('not-admission');
+    if ([...unsupportedTerms, 'price', 'priceCurrency', 'priceSpecification', 'businessFunction'].some(field => node[field] !== undefined)) return invalid('unsupported-conditions');
     const purpose = [node.name, node.description, node.category, node.serviceType].filter(value => typeof value === 'string').join(' ');
-    if (!text(node.name) || !entryPurpose.test(purpose) || otherPurpose.test(purpose)) return null;
-    if (node.serviceType !== undefined && typeof node.serviceType !== 'string') return null;
+    if (!text(node.name) || !entryPurpose.test(purpose) || otherPurpose.test(purpose)) return invalid('not-admission');
+    if (node.serviceType !== undefined && typeof node.serviceType !== 'string') return invalid('invalid-values');
     if (node.url !== undefined && (typeof node.url !== 'string' || !visitorWebsite(key(node.url, base)) ||
-        new URL(key(node.url, base)).protocol !== 'https:' || new URL(key(node.url, base)).origin !== publicationOrigin)) return null;
+        new URL(key(node.url, base)).protocol !== 'https:' || new URL(key(node.url, base)).origin !== publicationOrigin)) return invalid('unlinked-origin');
     // A provider or area referring elsewhere contradicts a page-level match.
     if (type(node, 'Service') && ['provider', 'areaServed'].some(field => node[field] !== undefined &&
-        (list(node[field]).length !== 1 || !matches(list(node[field])[0])))) return null;
+        (list(node[field]).length !== 1 || !matches(list(node[field])[0])))) return invalid('unconfirmed-link');
     const owners = placeNodes.filter(place => list(place.offers).some(value => sameNode(resolve(value)?.itemOffered, node)));
-    if (owners.some(place => !matches(place))) return null;
+    if (owners.some(place => !matches(place))) return invalid('unconfirmed-link');
     let linked = owners.length > 0 || type(node, 'Service') && node.provider !== undefined;
     const pages = graph.nodes.filter(page => (type(page, 'WebPage') || type(page, 'ItemPage')) &&
       (list(page.mainEntity).some(value => sameNode(value, node)) || list(node.mainEntityOfPage).some(value => pageReference(value, page))));
@@ -111,53 +120,54 @@ export function ticketOffers(graph, identity, website, { referral } = {}) {
       const about = list(page.about), main = list(page.mainEntity);
       const address = key(page.url ?? page['@id'] ?? base, base);
       if (!address || !visitorWebsite(address) || new URL(address).origin !== publicationOrigin ||
-          main.length > 1 || main.length === 1 && !sameNode(main[0], node) || about.length !== 1 || !matches(about[0])) return null;
+          main.length > 1 || main.length === 1 && !sameNode(main[0], node) || about.length !== 1 || !matches(about[0])) return invalid('unconfirmed-link');
       linked = true;
     }
-    wrapperCache.set(node, Boolean(linked));return linked ? node : null;
+    wrapperCache.set(node, Boolean(linked));return linked ? node : invalid('unconfirmed-link');
   }
   function parse(value, wrapper = null) {
     const offer = resolve(value);
-    if (!offer || !type(offer, 'Offer') || type(offer, 'AggregateOffer') || unsupportedTerms.some(field => offer[field] !== undefined)) return null;
-    if (!externalScope(offer, wrapper)) return null;
+    if (!offer || !type(offer, 'Offer') || type(offer, 'AggregateOffer')) return reject('unsupported-price');
+    if (unsupportedTerms.some(field => offer[field] !== undefined)) return reject('unsupported-conditions');
+    if (!externalScope(offer, wrapper)) return reject('unconfirmed-link');
     if (offer.itemOffered !== undefined && (Array.isArray(offer.itemOffered) ||
-        !(matches(offer.itemOffered) || wrapper && sameNode(offer.itemOffered, wrapper)))) return null;
-    if (offer.businessFunction !== undefined && !['http://purl.org/goodrelations/v1#Sell', 'https://purl.org/goodrelations/v1#Sell'].includes(offer.businessFunction)) return null;
+        !(matches(offer.itemOffered) || wrapper && sameNode(offer.itemOffered, wrapper)))) return reject('unconfirmed-link');
+    if (offer.businessFunction !== undefined && !['http://purl.org/goodrelations/v1#Sell', 'https://purl.org/goodrelations/v1#Sell'].includes(offer.businessFunction)) return reject('unsupported-conditions');
     const specs = list(offer.priceSpecification);
-    if (specs.length > 1) return null;
+    if (specs.length > 1) return reject('unsupported-price');
     const spec = specs.length ? resolve(specs[0]) : null;
     if (specs.length && (!spec || !type(spec, 'PriceSpecification') || type(spec, 'UnitPriceSpecification') ||
-        unsupportedTerms.some(field => spec[field] !== undefined))) return null;
+        unsupportedTerms.some(field => spec[field] !== undefined))) return reject('unsupported-price');
     const price = offer.price ?? spec?.price, currency = offer.priceCurrency ?? spec?.priceCurrency;
     if (spec && (offer.price !== undefined && String(offer.price) !== String(spec.price) ||
-        offer.priceCurrency !== undefined && offer.priceCurrency !== spec.priceCurrency)) return null;
+        offer.priceCurrency !== undefined && offer.priceCurrency !== spec.priceCurrency)) return reject('conflicting-conditions');
     const titles = [...new Set([wrapper?.name, offer.name].filter(value => value !== undefined).map(text))];
     const descriptions = [...new Set([wrapper?.description, wrapper?.serviceType, offer.description].filter(value => value !== undefined).map(text))];
-    if (titles.some(value => value === undefined) || descriptions.some(value => value === undefined)) return null;
+    if (titles.some(value => value === undefined) || descriptions.some(value => value === undefined)) return reject('invalid-values');
     const name = titles.join(' — '), description = descriptions.join(' ');
-    if (wrapper && otherPurpose.test([name, description, offer.category].filter(value => typeof value === 'string').join(' '))) return null;
-    if (!admission.test([name, description, offer.category].filter(value => typeof value === 'string').join(' '))) return null;
+    if (wrapper && otherPurpose.test([name, description, offer.category].filter(value => typeof value === 'string').join(' '))) return reject('not-admission');
+    if (!admission.test([name, description, offer.category].filter(value => typeof value === 'string').join(' '))) return reject('not-admission');
     const conditions = [];
     for (const field of ticketOfferFields) {
       const values = [...new Set([wrapper?.[field], spec?.[field], offer[field]].filter(value => value !== undefined))];
-      if (values.length > 1 && field !== 'category') return null;
-      if (field === 'category' && values.some(value => typeof value !== 'string')) return null;
+      if (values.length > 1 && field !== 'category') return reject('conflicting-conditions');
+      if (field === 'category' && values.some(value => typeof value !== 'string')) return reject('invalid-values');
       let value = field === 'category' && values.length ? values.join(' · ') : values[0];
       if (value === undefined) continue;
-      if (field === 'valueAddedTaxIncluded') { if (typeof value !== 'boolean') return null; value = String(value); }
+      if (field === 'valueAddedTaxIncluded') { if (typeof value !== 'boolean') return reject('invalid-values'); value = String(value); }
       else if (field === 'availability') {
         if (value && typeof value === 'object' && Object.keys(value).length === 1) value = value['@id'];
-        value = typeof value === 'string' ? value.replace(/^https?:\/\/schema\.org\//, '') : null; if (!ticketAvailability.includes(value)) return null;
+        value = typeof value === 'string' ? value.replace(/^https?:\/\/schema\.org\//, '') : null; if (!ticketAvailability.includes(value)) return reject('invalid-values');
       }
-      else if (field !== 'category' && !validTicketDate(value)) return null;
-      if (typeof value !== 'string') return null;
+      else if (field !== 'category' && !validTicketDate(value)) return reject('invalid-values');
+      if (typeof value !== 'string') return reject('invalid-values');
       conditions.push({ field, value: text(value) });
     }
     const url = offer.url === undefined ? wrapper?.url === undefined ? base : key(wrapper.url, base) : key(offer.url, base);
-    if (!url || !visitorWebsite(url) || new URL(url).protocol !== 'https:' || new URL(url).origin !== publicationOrigin) return null;
+    if (!url || !visitorWebsite(url) || new URL(url).protocol !== 'https:' || new URL(url).origin !== publicationOrigin) return reject('unlinked-origin');
     const result = { place: identity.source, name, description, price: typeof price === 'number' || typeof price === 'string' ? String(price) : null,
       currency, conditions, language: graph.language, url, ...(referral && { referral: { from: referral.from, to: referral.to } }) };
-    return validTicketOffer(result, identity.source) ? result : null;
+    return validTicketOffer(result, identity.source) ? result : reject('invalid-values');
   }
   const result = [], seen = new Set();
   const wrapperOwners = new Map();
@@ -169,11 +179,14 @@ export function ticketOffers(graph, identity, website, { referral } = {}) {
     if (!type(node, 'Offer')) continue;
     const wrappers = new Set(wrapperOwners.get(node) ?? []), item = resolve(node.itemOffered);
     if (item && (type(item, 'Product') || type(item, 'Service'))) wrappers.add(item);
-    if (wrappers.size > 1) continue;
+    if (wrappers.size > 1) { reject('unconfirmed-ticket');continue; }
     const wrapper = wrappers.size ? supportedWrapper([...wrappers][0]) : null;
-    if (wrappers.size && !wrapper || !wrapper && !attached.has(node) && !matches(node.itemOffered)) continue;
+    if (wrappers.size && !wrapper) { reject(wrapperReasons.get(resolve([...wrappers][0])) ?? 'unconfirmed-ticket');continue; }
+    if (!wrapper && !attached.has(node) && !matches(node.itemOffered)) { reject('unconfirmed-link');continue; }
+    if (diagnostics) diagnostics.linked++;
     const offer = parse(node, wrapper), id = JSON.stringify(offer);
-    if (offer && !seen.has(id) && result.length < 6) { seen.add(id);result.push(offer); }
+    if (offer && !seen.has(id)) { seen.add(id);if (result.length < 6) result.push(offer);else if (diagnostics) diagnostics.limited = true; }
   }
+  if (diagnostics) diagnostics.accepted = result.length;
   return result;
 }

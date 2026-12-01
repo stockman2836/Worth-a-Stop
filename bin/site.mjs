@@ -24,6 +24,7 @@ const assets = new Map([
   ['/stop-refresh.mjs', ['../src/stop-refresh.mjs', 'text/javascript']],
   ['/official-visitor-data.mjs', ['../src/official-visitor-data.mjs', 'text/javascript']],
   ['/stop-refresh-panel.mjs', ['../web/stop-refresh-panel.mjs', 'text/javascript']],
+  ['/ticket-diagnostics.mjs', ['../web/ticket-diagnostics.mjs', 'text/javascript']],
   ['/remaining-alternatives.mjs', ['../src/remaining-alternatives.mjs', 'text/javascript']],
   ['/remaining-alternatives-panel.mjs', ['../web/remaining-alternatives-panel.mjs', 'text/javascript']],
   ['/remaining-day.mjs', ['../src/remaining-day.mjs', 'text/javascript']],

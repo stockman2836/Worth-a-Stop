@@ -16,7 +16,7 @@ function website(value) {
 // Resolve each redirect independently and connect to the vetted address.
 export async function page(url, redirects = 0, { signal, allowedOrigins } = {}) {
   signal?.throwIfAborted();
-  if (allowedOrigins && (!url || url.protocol !== 'https:' || !allowedOrigins.includes(url.origin))) throw Error('Unlinked portal origin');
+  if (allowedOrigins && (!url || url.protocol !== 'https:' || !allowedOrigins.includes(url.origin))) throw Object.assign(Error('Unlinked portal origin'), { code: 'UNLINKED_ORIGIN' });
   if (!url || redirects > 4 || !/^[a-z\d.-]+\.[a-z]{2,}$/i.test(url.hostname)) throw Error('Invalid portal URL');
   let onAbort;
   const aborted = signal && new Promise((_, reject) => { onAbort = () => reject(signal.reason); signal.addEventListener('abort', onAbort, { once: true }); });

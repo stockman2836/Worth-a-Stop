@@ -5,7 +5,8 @@
     "icons:build": "node bin/icons.mjs",
     "ai:serve": "node bin/local-ai.mjs serve",
     "ai:pull": "node bin/local-ai.mjs pull",
-    "ai:check": "node bin/ai-check.mjs"
+    "ai:check": "node bin/ai-check.mjs",
+    "ai:evaluate": "node bin/ai-evaluate.mjs"
   },
   "engines": {
     "node": ">=22"

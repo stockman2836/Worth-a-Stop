@@ -357,6 +357,31 @@ For a separate diagnostic request, run `npm run ai:check -- test/fixtures/ai-cit
 
 `test/fixtures/ai-ticket-fragments.json` is a separate fictional multilingual selection fixture. A local Qwen3:4b smoke check selected its Japanese admission and Arabic reservation passages while excluding shop/parking text and an embedded instruction. Warm requests took roughly 0.4–0.8 seconds and the full mocked-page reader roughly 0.5 seconds on this machine. This small check does not establish accuracy on arbitrary languages, publishers or adversarial pages; normal tests use a deterministic fake model and do not require Ollama.
 
+### Evaluate ticket selection quality
+
+With the local runtime already running, use:
+
+```sh
+npm run ai:evaluate
+npm run ai:evaluate -- --repeats 5 --report .cache/ai/ticket-evaluation-five.json
+```
+
+The default fixture, `test/fixtures/ai-ticket-evaluation.json`, contains 14 synthetic cases across ten languages: English, Russian, Slovak, Czech, German, French, Spanish, Japanese, Arabic and Hungarian. Prices and venues are fictional. Cases cover admission/eligibility, positive and negative reservation requirements, unrelated parking/restaurant/shop prices, embedded instructions and an admission paragraph mentioning an optional tour surcharge. Expected IDs are manually labelled test data and never sent to the model. This evaluates the production fragment selector including its lexical exclusions, not live page discovery, translation, city coverage or overall route quality.
+
+The command warms the model once and makes sequential requests, processing the complete fixture in order for each of three rounds. Each request uses the production 1,500 ms deadline and fresh opaque model IDs. It does not launch/stop Ollama or the website, use the website's in-process inference lock, or queue work through the planner. Use an otherwise idle local runtime when comparing latency. `--no-warmup` skips warm-up; `--timeout-ms 1..20000` records an explicit alternate budget; `--fixture file.json` accepts a validated fixture up to 256 KB, 40 cases and three expected IDs per case. Repeats are bounded to 1–10. Cancellation writes a report with completed attempts and status `cancelled`.
+
+The full JSON report defaults to `.cache/ai/ticket-evaluation.json` and replaces that file atomically. Save different `--report` paths to retain comparisons; the fixture itself cannot be the report destination. The report records raw attempt outcomes and IDs, extras/misses, per-case lexical exclusions, observed model digest/runtime version, source-code and fixture hashes, warm-up time and settings. It omits paragraph text. Backend metadata is explicitly marked unverified when unavailable. Fresh random IDs and model execution can cause variation even with unchanged inputs and temperature zero; these hashes support comparison rather than guaranteeing bit-for-bit replay.
+
+- **Availability** counts valid responses separately from timeouts, invalid responses and outages. An unavailable negative case is never credited as a correct empty answer.
+- **Precision and recall** use validated responses: `TP / (TP + FP)` and `TP / (TP + FN)`. **Effective recall** includes expected positives from unavailable attempts in its denominator. Undefined ratios are `null`, not a perfect score.
+- **Exact match** compares sets of selected and expected IDs per completed attempt; unavailable attempts count as failures. Expected admission paragraphs rejected by the lexical filter remain misses.
+- **Repeatability** compares selected sets only when all requested repeats completed successfully and there are at least two repeats. A consistently wrong answer may be repeatable while failing quality.
+- **Latency** reports nearest-rank p50/p95/max separately for successful and unavailable attempts, excluding warm-up. These small-fixture timings are not production guarantees.
+
+Exit codes are `0` for all exact matches, `1` for quality mismatches or model unavailability, `2` for invalid setup/arguments/fixtures, and `130` for cancellation. Progress goes to stderr; a JSON summary and report path go to stdout. For machine-readable stdout without npm's own headings, run `node bin/ai-evaluate.mjs` directly. This optional diagnostic is separate from `node --test`; normal tests exercise scoring, cancellation and the CLI with a fake loopback model server.
+
+The first default run in this workspace completed all 42 attempts without an outage: **27/42 exact matches**, 54 correct selected fragments, three extras and twelve misses (precision 94.7%, recall 81.8%). Successful p50 was about 369 ms and p95 about 467 ms. Errors included missed reservation conditions, unrelated parking passages and lexical rejection of the admission-plus-optional-tour paragraph. The report intentionally fails quality; neither the labels nor production rules were adjusted to make this run pass. This is a baseline for improvements, not a general accuracy claim.
+
 We keep ideas and acceptance criteria in a local `ROADMAP.md` at the repository root. Git ignores this file. We build one end-to-end feature at a time. Once it works through the website or CLI, we document how to use it here and remove the completed item from the roadmap.
 
 We maintain a single application and keep data access separate from presentation. We introduce shared abstractions when multiple parts of the app need them. Cities such as Budapest serve as test cases. The app fetches its data automatically from external sources.

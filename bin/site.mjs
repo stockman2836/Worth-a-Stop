@@ -56,6 +56,7 @@ const assets = new Map([
   ['/maplibre-gl.LICENSE.txt', ['../node_modules/maplibre-gl/LICENSE.txt', 'text/plain']],
   ['/leaflet-maplibre-gl.LICENSE.txt', ['../node_modules/@maplibre/maplibre-gl-leaflet/LICENSE', 'text/plain']],
   ['/leaflet-maplibre-gl.mjs', ['../node_modules/@maplibre/maplibre-gl-leaflet/dist/leaflet-maplibre-gl.mjs', 'text/javascript']],
+  ['/maplibre-layer.mjs', ['../web/maplibre-layer.mjs', 'text/javascript']],
   ['/place-reference.mjs', ['../src/place-reference.mjs', 'text/javascript']],
   ['/place-reference-view.mjs', ['../web/place-reference-view.mjs', 'text/javascript']],
   ['/territory.mjs', ['../src/territory.mjs', 'text/javascript']],

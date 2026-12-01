@@ -108,7 +108,7 @@ export function basemap(map, language, labels, message) {
     retry.hidden = true;
     diagnostic('map', 'loading', { language, theme, revision: 'localization-2', centre: { latitude: map.getCenter().lat, longitude: map.getCenter().lng } });
     try {
-      const [{ maplibreGL }, gl] = await Promise.all([import('./leaflet-maplibre-gl.mjs'), import('./maplibre-gl.mjs')]);
+      const [{ maplibreGL }, gl] = await Promise.all([import('./maplibre-layer.mjs'), import('./maplibre-gl.mjs')]);
       if (!active()) return;
       gl.setWorkerUrl('/maplibre-gl-worker.mjs');
       if (!layer?.getMaplibreMap) {

@@ -14,6 +14,13 @@ test('published tables render accessible original categories and conditions in R
       <tr><th>Adults (18+)</th><td>20</td><td>25</td></tr><tr><th>Children under 6*</th><td>Free</td><td>Free</td></tr>
       <tr><th>Students with valid ID</th><td>12</td><td>15</td></tr></table><p>* Adult supervision required. &lt;img src=x onerror="window.injected=true"&gt;</p></html>` };
     const table = visitorPublication(document).ticketTables[0];
+    const localized = ['sk', 'cs'].map(language => {
+      const amount = language === 'sk' ? '15 €' : '250 Kč';
+      const publication = visitorPublication({ url: document.url, html: `<html lang="${language}"><h2>Vstupné</h2><table>
+        <tr><th>Kate${language === 'sk' ? 'gória' : 'gorie'}</th><th>Cena</th></tr>
+        <tr><td>${language === 'sk' ? 'Dospelí' : 'Dospělí'}</td><td>${amount}</td></tr><tr><td>Deti / Děti</td><td>zdarma</td></tr></table></html>` });
+      return { language, amount, table: publication.ticketTables[0] };
+    });
     const place = { name: 'Gallery', url: 'https://www.openstreetmap.org/node/31', officialInfo: {
       source: 'https://www.openstreetmap.org/node/31', website: document.url.href, state: 'checked', checkedAt: Date.now() - 1000, facts: [], ticketTables: [table],
     } };
@@ -34,6 +41,14 @@ test('published tables render accessible original categories and conditions in R
       check(element.querySelector('.ticket-publication').lang==='en'&&element.textContent.includes('Сайт из OSM (EN)'),'The source language must remain explicit in Russian');
       check(!element.textContent.includes('не найдены поддерживаемые'),'Table-only publications must not be described as empty');
       check(!element.querySelector('img')&&!window.injected,'Source text must never execute as markup');
+      for(const fixture of ${JSON.stringify(localized)}) {
+        const localized=structuredClone(stop);localized.officialInfo.ticketTables=[fixture.table];
+        for(const uiLanguage of ['ru','en']) {
+          renderPlaceKnowledge(element,localized,uiLanguage);
+          check(element.querySelector('table').lang===fixture.language&&element.textContent.includes(fixture.amount)&&element.textContent.includes('zdarma'),'Czech/Slovak prices and conditional source values must survive both UI languages');
+          check(element.textContent.includes('('+fixture.language.toUpperCase()+')'),'Original source language must stay visible');
+        }
+      }
       const headerless=structuredClone(stop);headerless.officialInfo.ticketTables[0].headers=['',''];
       headerless.officialInfo.ticketTables[0].rows=headerless.officialInfo.ticketTables[0].rows.map(row=>row.slice(0,2));
       renderPlaceKnowledge(element,headerless,'ru');

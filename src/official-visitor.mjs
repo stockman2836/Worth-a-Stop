@@ -3,14 +3,10 @@ import { page } from './official-calendars.mjs';
 import { ticketTables } from './ticket-tables.mjs';
 import { offerGraph, ticketOffers } from './ticket-offers.mjs';
 import { ticketReferrals, ticketLinkLabel, ticketPageUrl } from './ticket-referrals.mjs';
+import { visitorTopic as topic, visitorPrice as price, bookingCondition as booking, visitorLinkLabel as linkLabel } from './ticket-language.mjs';
 
 // Quotes preserve the source's conditions and currency. No inferred price,
 // availability, translation or reservation requirement is generated here.
-const topic = /ticket|admission|entrance|booking|reservation|free to visit|билет|вход|бронир|bigliett|prenotazion|billet|réserv|eintritt|reservier|entradas?/iu;
-const price = /(?:\d[\d.,\s]*\s*(?:€|\$|£|₽|¥|EUR\b|USD\b|GBP\b|RUB\b|JPY\b|AED\b|руб|евро)|[€$£¥]\s*\d|\bfree (?:(?:general )?admission|entry|tickets?|to visit)\b|(?:admission|entry) (?:is )?free\b|бесплатн|ingresso gratuito|entrée gratuite)/iu;
-const booking = /(?:book|reserv|брони|prenot|réserv).{0,65}(?:required|mandatory|recommend|advance|online|обязат|заранее|рекоменду|obbligatori|consigli|nécessaire|obligatoire|erforderlich)|(?:required|mandatory|advance|online).{0,45}(?:book|reserv)/iu;
-const linkLabel = /^(?:tickets?(?: and prices)?|admission(?: and prices)?|prices?|booking|reservations?|plan your visit|visitor information|билеты(?: и цены)?|цены|правила посещения|бронирование|biglietti|tariffe|prenotazioni|billetterie|tarifs|réservations|eintrittspreise|tickets und preise|entradas|precios)$/iu;
-
 export function visitorPublication(document) {
   const $ = load(document.html);
   const language = ($('html').attr('lang') || 'und').trim();

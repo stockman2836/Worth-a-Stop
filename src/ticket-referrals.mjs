@@ -1,6 +1,6 @@
 import { visitorWebsite } from './official-visitor-data.mjs';
-
-export const ticketLinkLabel = /^(?:tickets?|buy tickets?(?: online)?|purchase tickets?|book tickets?|book now|buy online|book online|online tickets?|online booking|ticket shop|official tickets?|booking|reservations?|reserve tickets?|купить билеты|купить онлайн|билеты|забронировать билеты|бронирование|acquista biglietti|acquista online|biglietti|prenotazioni|billetterie|réserver|acheter des billets|acheter en ligne|entradas|comprar entradas|eintrittskarten|tickets kaufen)$/iu;
+import { ticketLinkLabel } from './ticket-language.mjs';
+export { ticketLinkLabel } from './ticket-language.mjs';
 
 export function ticketPageUrl(value, base) {
   try {

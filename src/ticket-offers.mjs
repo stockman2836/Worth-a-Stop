@@ -1,4 +1,5 @@
 import { validTicketOffer, ticketOfferFields, ticketAvailability, validTicketDate, validTicketReferral, visitorWebsite } from './official-visitor-data.mjs';
+import { admissionTopic as admission, admissionPurpose as entryPurpose, otherTicketPurpose as otherPurpose } from './ticket-language.mjs';
 
 const list = value => value === undefined ? [] : Array.isArray(value) ? value : [value];
 const type = (node, name) => list(node?.['@type']).some(value => value === name || value === 'https://schema.org/' + name || value === 'http://schema.org/' + name);
@@ -9,9 +10,6 @@ const canonical = value => {
   const url = new URL(address);url.pathname = url.pathname.replace(/\/$/, '') || '/';return url.href;
 };
 const placeTypes = ['Museum', 'TouristAttraction', 'LandmarksOrHistoricalBuildings', 'CivicStructure', 'Place', 'Park', 'Zoo', 'Aquarium', 'ArtGallery'];
-const admission = /ticket|admission|entrance|билет|вход|bigliett|billet|eintritt|entradas?/iu;
-const entryPurpose = /\badmission\b|\bentrance\b|\bentry\s+ticket|входн|вход\s+в|bigliett.*ingresso|billet.*entr[eé]e|eintritt|entradas?/iu;
-const otherPurpose = /souvenir|merchandise|ticket[ -]*holder|gift[ -]*shop|\b(?:guidebook|postcard|poster|magnet)\b|guided[ -]*tour|walking[ -]*tour|сувенир|держател|экскурс|путеводител|открытк|плакат|магнит|visita guidata|visite guidée|führung|visita guiada/iu;
 const unsupportedTerms = ['addOn', 'eligibleCustomerType', 'eligibleDuration', 'eligibleQuantity', 'eligibleRegion', 'ineligibleRegion', 'eligibleTransactionVolume', 'advanceBookingRequirement',
   'referenceQuantity', 'billingDuration', 'billingIncrement', 'unitCode', 'unitText', 'priceComponentType', 'priceType', 'minPrice', 'maxPrice', 'lowPrice', 'highPrice',
   'additionalProperty', 'audience', 'typicalAgeRange', 'termsOfService', 'hasMerchantReturnPolicy'];

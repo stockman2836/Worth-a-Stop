@@ -1,8 +1,5 @@
 import { validTicketTable } from './official-visitor-data.mjs';
-
-const ticketTopic = /ticket|admission|entrance|билет|вход|bigliett|billet|eintritt|entradas?/iu;
-const currency = /[€$£₽¥]|\b(?:EUR|USD|GBP|RUB|JPY|AED|CHF|CZK|PLN|HUF)\b|руб|евро/iu;
-const free = /\b(?:free|gratis|gratuit|kostenlos)\b|бесплатн/iu;
+import { admissionTopic as ticketTopic, ticketCurrency as currency, freeAdmission as free } from './ticket-language.mjs';
 const textOf = ($, node) => {
   const copy = $(node).clone(); copy.find('br').replaceWith(' '); copy.find('p,li,div').append(' ');
   copy.find('sup').each((_, marker) => { $(marker).replaceWith('[' + $(marker).text().trim() + ']'); });

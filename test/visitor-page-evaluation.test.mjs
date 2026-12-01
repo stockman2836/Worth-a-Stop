@@ -63,6 +63,18 @@ test('a thrown optional model call is recorded as unavailable and its private er
   assert(!JSON.stringify(report).includes('private-provider-error'));
 });
 
+test('quote repeatability reports source selection drift separately from reviewed retention', async () => {
+  const snapshots = await loadVisitorPageSnapshots(suite, directory);let calls = 0;
+  const changing = await evaluateVisitorPages(suite, { snapshots, repeats: 2, warmup: false,
+    select: async input => ++calls <= suite.cases.length ? { status: 'ok', fragmentIds: [input.fragments[0].id] } : { status: 'empty', fragmentIds: [] } });
+  assert.equal(changing.summary.unstableQuoteCases, 3);
+  assert(changing.quoteRepeatability.every(item => item.attempts === 2 && item.distinctQuoteSets === 2 && item.repeatable === false));
+  const stable = await evaluateVisitorPages(suite, { snapshots, repeats: 2, noModel: true });
+  assert.equal(stable.summary.unstableQuoteCases, 0);
+  assert(stable.quoteRepeatability.every(item => item.distinctQuoteSets === 1 && item.repeatable === true));
+  assert.equal(stable.passed, false); // Repeatable omissions are still failed reviews.
+});
+
 test('invalid manifests, changed HTML and invented reviewed text are rejected before evaluation', async t => {
   for (const change of [item => { delete item.id; }, item => { item.snapshots[0].file = '../outside.html.gz'; },
     item => { item.expected[0].sourceUrl = 'https://unrelated.example/'; }]) {

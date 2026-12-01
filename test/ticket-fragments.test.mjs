@@ -51,20 +51,32 @@ test('candidate paragraphs retain complete text and omit hidden content, tables,
   assert(large.reduce((sum, value) => sum + value.length, 0) <= 6000);assert(large.every(value => value.length === 280));
 });
 
-test('model input is bounded text and opaque IDs only; known merchandise is filtered before inference', async () => {
+test('model input contains ordered source text only; application IDs and known merchandise stay out of inference', async () => {
   const result = await selectTicketFragments({ fragments }, { fetchResponse: async (url, options) => {
     assert.equal(url, 'http://127.0.0.1:11435/api/chat');assert.equal(options.redirect, 'error');
     const body = JSON.parse(options.body), input = JSON.parse(body.messages[1].content);
-    assert.deepEqual(Object.keys(input), ['fragments']);assert(input.fragments.every(value => Object.keys(value).sort().join() === 'id,text'));
-    assert(!input.fragments.some(value => value.text === fragments[1].text));assert.equal(body.think, false);assert.equal(body.stream, false);
+    assert.deepEqual(Object.keys(input), ['passages']);assert(input.passages.every(value => typeof value === 'string'));
+    assert(!input.passages.includes(fragments[1].text));assert.equal(body.think, false);assert.equal(body.stream, false);
     assert.equal(body.options.num_ctx, 8192);assert.equal(body.options.num_predict, 128);
-    assert(input.fragments.every(value => /^p[0-9a-f]{10}$/.test(value.id)));
-    assert.equal(body.format.properties.topics.minItems, input.fragments.length);
-    assert.equal(body.format.properties.topics.maxItems, input.fragments.length);
-    return response({ topics: input.fragments.map(value => [quote, fragments[3].text].includes(value.text) ? 'visit' : 'other') });
+    assert.equal(body.format.properties.topics.minItems, input.passages.length);
+    assert.equal(body.format.properties.topics.maxItems, input.passages.length);
+    return response({ topics: input.passages.map(value => [quote, fragments[3].text].includes(value) ? 'visit' : 'other') });
   } });
   assert.deepEqual(result, { status: 'ok', fragmentIds: ['f1', 'f4'] });
   assert.equal((await selectTicketFragments({ fragments: [] }, { fetchResponse: () => { throw Error('Must not call'); } })).status, 'empty');
+});
+
+test('identical passage sequences produce identical requests and decisions map to the current private IDs', async () => {
+  const bodies = [], make = ids => ({ fragments: ids.map((id, index) => ({ id, text: ['A valid museum admission ticket costs 20 EUR.', 'Take the metro to the entrance.'][index] })) });
+  const original = make(['f1', 'f2']), renamed = make(['f7', 'f9']);
+  for (const input of [original, original, renamed]) {
+    const saved = structuredClone(input);
+    const result = await selectTicketFragments(input, { fetchResponse: async (_url, options) => {
+      bodies.push(options.body);return response({ topics: ['visit', 'directions'] });
+    } });
+    assert.deepEqual(input, saved);assert.deepEqual(result.fragmentIds, [input.fragments[0].id]);
+  }
+  assert.equal(new Set(bodies).size, 1);
 });
 
 test('invalid topics, wrong decision counts, invented fields and incomplete or oversized responses are rejected', async () => {

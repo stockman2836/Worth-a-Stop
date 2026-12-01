@@ -131,6 +131,13 @@ export async function evaluateVisitorPages(suite, { snapshots, config, repeats =
     runs.push(run);onProgress({ stage: 'run', ...run });
   }
   const reviewed = runs.flatMap(run => run.reviewed), retained = reviewed.filter(value => value.retained).length;
+  const quoteRepeatability = suite.cases.map(item => {
+    const attempts = runs.filter(run => run.caseId === item.id);
+    const distinctQuoteSets = new Set(attempts.map(run => JSON.stringify(run.quotes.map(({ text, context, language, url }) =>
+      ({ text, ...(context && { context }), language, url }))))).size;
+    return { caseId: item.id, attempts: attempts.length, distinctQuoteSets,
+      repeatable: repeats >= 2 && attempts.length === repeats ? distinctQuoteSets === 1 : null };
+  });
   return { version: 1, status, passed: status === 'complete' && runs.length === suite.cases.length * repeats && runs.every(run => run.reviewComplete),
     startedAt, finishedAt: new Date().toISOString(), model: noModel ? null : config.model,
     dataset: { sha256: createHash('sha256').update(JSON.stringify(suite)).digest('hex'), description: suite.description, cases: suite.cases.length },
@@ -140,5 +147,6 @@ export async function evaluateVisitorPages(suite, { snapshots, config, repeats =
       reviewRetention: reviewed.length ? retained / reviewed.length : null, completeReviews: runs.filter(run => run.reviewComplete).length,
       invalidCitations: runs.filter(run => !run.citationsValid).length, unrecordedRequests: runs.reduce((sum, run) => sum + run.unrecordedUrls.length, 0),
       unwantedSelections: runs.reduce((sum, run) => sum + run.unwanted.length, 0), unknownLanguageQuotes: runs.reduce((sum, run) => sum + run.quotes.filter(quote => quote.language === 'und').length, 0),
-      modelCalls: runs.reduce((sum, run) => sum + run.modelCalls.length, 0) }, runs };
+      modelCalls: runs.reduce((sum, run) => sum + run.modelCalls.length, 0), unstableQuoteCases: quoteRepeatability.filter(item => item.repeatable === false).length },
+    quoteRepeatability, runs };
 }

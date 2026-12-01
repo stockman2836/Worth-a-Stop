@@ -11,8 +11,7 @@ export function validTicketFragmentInput(input) {
   return Boolean(input && Object.keys(input).length === 1 && Array.isArray(input.fragments) && input.fragments.length <= 24 &&
     new Set(input.fragments.map(fragment => fragment?.id)).size === input.fragments.length &&
     input.fragments.every(fragment => fragment && Object.keys(fragment).length === 2 && typeof fragment.id === 'string' && /^f(?:[1-9]|1\d|2[0-4])$/.test(fragment.id) && cleanText(fragment.text)) &&
-    new TextEncoder().encode(JSON.stringify(input)).length <= 6000 &&
-    new TextEncoder().encode(JSON.stringify({ fragments: input.fragments.map(({ text }) => ({ id: 'p0000000000', text })) })).length <= 6000);
+    new TextEncoder().encode(JSON.stringify(input)).length <= 6000);
 }
 export function validFragmentSelection(result, input) {
   return Boolean(result && Object.keys(result).length === 1 && Array.isArray(result.fragmentIds) && result.fragmentIds.length <= 24 &&

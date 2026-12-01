@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { visitorPublication, createOfficialVisitorReader } from '../src/official-visitor.mjs';
 import { validOfficialVisitorInfo, validTicketDiagnostics, visitorQuoteText } from '../src/official-visitor-data.mjs';
 import { validTicketFragmentInput } from '../src/ticket-fragments.mjs';
+import { selectTicketFragments } from '../src/ticket-fragment-model.mjs';
 import { itineraryStop, itineraryStore } from '../src/itinerary.mjs';
 import { refreshSelectedStops } from '../src/stop-refresh.mjs';
 import { recommendationRequest } from '../src/recommendation-request.mjs';
@@ -67,11 +68,17 @@ test('collection bounds are explicit, validated and reported as incomplete inste
   assert.equal(visitorPublication(document(`<p>Admission costs 15 EUR. ${'x'.repeat(2000)} Except children.</p>`)).facts.length, 0);
 });
 
-test('the UTF-8 input budget reserves the actual opaque ID overhead instead of silently dropping a final decision', () => {
+test('every passage near the UTF-8 input limit reaches classification without losing a final decision to ID overhead', async () => {
   const input = { fragments: Array.from({ length: 6 }, (_, index) => ({ id: 'f' + (index + 1), text: 'x'.repeat(970) })) };
   assert(new TextEncoder().encode(JSON.stringify(input)).length <= 6000);
-  assert.equal(validTicketFragmentInput(input), false);
-  input.fragments.pop();assert.equal(validTicketFragmentInput(input), true);
+  assert.equal(validTicketFragmentInput(input), true);
+  const result = await selectTicketFragments(input, { fetchResponse: async (_url, options) => {
+    const catalogue = JSON.parse(JSON.parse(options.body).messages[1].content);
+    assert(new TextEncoder().encode(JSON.stringify(catalogue)).length <= 6000);
+    assert.deepEqual(catalogue.passages, input.fragments.map(fragment => fragment.text));
+    return Response.json({ done: true, message: { content: JSON.stringify({ topics: catalogue.passages.map(() => 'visit') }) } });
+  } });
+  assert.deepEqual(result.fragmentIds, input.fragments.map(fragment => fragment.id));
 });
 
 test('planner requests keep the full stored publication on device and send one complete fitting condition', () => {

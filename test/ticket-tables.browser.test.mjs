@@ -9,7 +9,8 @@ test('published tables render accessible original categories and conditions in R
     const { evaluate, call, errors } = await browserHarness(t);
     await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     const document = { url: new URL('https://gallery.example/tickets'), html: `<html lang="en"><h2>Admission tickets — winter 2030</h2>
-      <p>Valid 1 January–31 March 2030. Special exhibitions cost extra.</p><table><tr><th>Visitor</th><th>Online (€)</th><th>At the door (€)</th></tr>
+      <p>Valid 1 January–31 March 2030. Special exhibitions cost extra.</p><table><thead><tr><th rowspan="2">Visitor</th><th colspan="2">Admission tickets (€)</th></tr>
+      <tr><th>Online</th><th>At the door</th></tr></thead>
       <tr><th>Adults (18+)</th><td>20</td><td>25</td></tr><tr><th>Children under 6*</th><td>Free</td><td>Free</td></tr>
       <tr><th>Students with valid ID</th><td>12</td><td>15</td></tr></table><p>* Adult supervision required. &lt;img src=x onerror="window.injected=true"&gt;</p></html>` };
     const table = visitorPublication(document).ticketTables[0];
@@ -27,6 +28,7 @@ test('published tables render accessible original categories and conditions in R
       const check=(ok,message)=>{if(!ok)throw Error(message);};
       check(element.querySelector('table caption').textContent===stop.officialInfo.ticketTables[0].title,'The published title must remain intact');
       check(element.querySelectorAll('thead th[scope=col]').length===3&&element.querySelectorAll('tbody th[scope=row]').length===3,'Headers must preserve category and price column relationships');
+      check([...element.querySelectorAll('thead th')].map(cell=>cell.textContent).join('|')==='Visitor|Admission tickets (€) / Online|Admission tickets (€) / At the door','Every merged header level must remain attached to its price column');
       check(element.querySelector('tbody tr').textContent==='Adults (18+)2025','Adults must keep their two distinct published prices');
       check(element.textContent.includes('31 March 2030')&&element.textContent.includes('Special exhibitions cost extra')&&element.textContent.includes('Adult supervision'),'All source conditions must be displayed');
       check(element.querySelector('.ticket-publication').lang==='en'&&element.textContent.includes('Сайт из OSM (EN)'),'The source language must remain explicit in Russian');

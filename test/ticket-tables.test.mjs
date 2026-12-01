@@ -55,6 +55,54 @@ test('rejects ambiguous, unrelated and incomplete tables as a whole rather than 
   ]) assert.equal(read(html).ticketTables, undefined, html.slice(0, 120));
 });
 
+test('resolves nested merged headers without mixing visitor categories, sales channels or currencies', () => {
+  const data = read(`${heading}<table><thead>
+    <tr><th rowspan="3">Visitor</th><th colspan="4">Admission tickets — permanent collection</th></tr>
+    <tr><th colspan="2">Weekdays</th><th colspan="2">Weekends</th></tr>
+    <tr><th>Online (€)</th><th>At the door (€)</th><th>Online (CHF)</th><th>At the door (CHF)</th></tr></thead>
+    <tbody><tr><th>Adults 18+</th><td>20</td><td>25</td><td>30</td><td>35</td></tr>
+    <tr><th>Students with ID*</th><td>10</td><td>15</td><td>20</td><td>25</td></tr></tbody>
+    <tfoot><tr><td colspan="5">One entry only.</td></tr></tfoot></table><p>* Valid student ID required.</p>`);
+  const table = data.ticketTables[0];
+  assert.deepEqual(table.headers, ['Visitor',
+    'Admission tickets — permanent collection / Weekdays / Online (€)',
+    'Admission tickets — permanent collection / Weekdays / At the door (€)',
+    'Admission tickets — permanent collection / Weekends / Online (CHF)',
+    'Admission tickets — permanent collection / Weekends / At the door (CHF)']);
+  assert.deepEqual(table.rows, [['Adults 18+', '20', '25', '30', '35'], ['Students with ID*', '10', '15', '20', '25']]);
+  assert.deepEqual(table.notes, ['* Valid student ID required.', 'One entry only.']);
+  assert(validOfficialVisitorInfo(snapshot(table), source));
+  const values = new Map(), storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+  itineraryStore(31, storage).add('2030-06-10', itineraryStop({ name: 'Museum', url: source, officialInfo: snapshot(table) }, 'place'));
+  assert.deepEqual(itineraryStore(31, storage).read('2030-06-10').stops[0].officialInfo.ticketTables[0], table);
+});
+
+test('supports implicit multi-row headings, repeated labels and footnotes without losing header conditions', () => {
+  const table = read(`${heading}<table>
+    <tr><th rowspan="2">Visitor</th><th colspan="2">Admission in EUR<sup>1</sup></th></tr>
+    <tr><th>Online</th><th>Online</th></tr>${rows.replaceAll('*', '')}</table>
+    <p>1 Booking fee applies to every ticket.</p>`).ticketTables[0];
+  assert.deepEqual(table.headers, ['Visitor', 'Admission in EUR[1] / Online', 'Admission in EUR[1] / Online']);
+  assert(table.notes[0].includes('Booking fee'));
+});
+
+test('rejects overlapping, incomplete, unbounded and cross-body merged headers as complete tables', () => {
+  const body = '<tr><td>Adults</td><td>€20</td><td>€25</td></tr>';
+  for (const header of [
+    '<tr><th>Visitor</th><th rowspan="2">Online</th><th>Door</th></tr><tr><th colspan="2">Admission EUR</th><th>Door</th></tr>',
+    '<tr><th rowspan="2">Visitor</th><th colspan="2">Admission EUR</th></tr><tr><th>Online</th></tr>',
+    '<tr><th rowspan="3">Visitor</th><th colspan="2">Admission EUR</th></tr><tr><th>Online</th><th>Door</th></tr>',
+    '<tr><th rowspan="0">Visitor</th><th colspan="2">Admission EUR</th></tr>',
+    '<tr><th>Visitor</th><th colspan="0">Admission EUR</th></tr>',
+    '<tr><th>Visitor</th><th colspan="7">Admission EUR</th></tr>',
+    '<tr><th>Visitor</th><th colspan="2x">Admission EUR</th></tr>',
+    '<tr><th scope="rowgroup" colspan="3">Admission EUR</th></tr>',
+    '<tr><th>Visitor</th><td>Admission EUR</td><th>Door</th></tr>',
+    Array.from({ length: 5 }, () => '<tr><th>Visitor</th><th>Admission EUR</th><th>Door</th></tr>').join(''),
+    `<tr><th>Visitor</th><th>${'Admission EUR '.repeat(20)}</th><th>Door</th></tr>`,
+  ]) assert.equal(read(`${heading}<table><thead>${header}</thead><tbody>${body}</tbody></table>`).ticketTables, undefined, header);
+});
+
 test('the bounded crawler and cache retain complete tables with original retrieval dates', async () => {
   let now = 1000, calls = 0;
   const reader = createOfficialVisitorReader({ now: () => now, readPage: async () => { calls++;return document(markup); } });

@@ -30,7 +30,7 @@ test('discovers explicit public ticket links without sponsors, transactions, fra
   assert.deepEqual(data.ticketReferrals, [referral, { from: website, to: 'https://second.example/tickets' }]);
 });
 
-test('external graphs need a venue referral, mapped identity and the linked page primary entity', () => {
+test('external graphs need a venue referral and mapped identity; page metadata cannot be bypassed by an unbound Product', () => {
   const graph = visitorPublication(externalPage()).offerGraph;
   assert.deepEqual(ticketOffers(graph, identity, website), []);
   const offers = ticketOffers(graph, identity, website, { referral });assert.equal(offers.length, 1);

@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { browserHarness } from '../test-support/browser.mjs';
 import { createStopRefresh } from '../src/stop-refresh-source.mjs';
 
-test('identity-bound structured offers render RU/EN prices, qualifications and source-only stock without executing source text',
+test('venue-bound external tickets without page metadata render RU/EN prices, qualifications and source-only stock safely',
   { skip: !process.env.CHROME_BIN, timeout: 30000 }, async t => {
     const source = 'https://www.openstreetmap.org/node/31', website = 'https://gallery.example/';
     const data = { '@context': 'https://schema.org', '@graph': [
@@ -20,9 +20,10 @@ test('identity-bound structured offers render RU/EN prices, qualifications and s
     ] };
     const provider = 'https://tickets.example/gallery';
     const operatorData = structuredClone(data);
-    operatorData['@graph'] = operatorData['@graph'].filter(node => ['#museum', website + 'tickets', '#adultTicket', '#adult'].includes(node['@id']));
-    operatorData['@graph'].find(node => node['@type'] === 'ItemPage')['@id'] = provider;
-    operatorData['@graph'].find(node => node['@type'] === 'Product').url = provider + '#adult';
+    operatorData['@graph'] = operatorData['@graph'].filter(node => ['#museum', '#adultTicket', '#adult'].includes(node['@id']));
+    operatorData['@graph'].find(node => node['@id'] === '#museum').offers = { '@id': '#adult' };
+    operatorData['@graph'].find(node => node['@type'] === 'Product').url = provider;
+    operatorData['@graph'].find(node => node['@type'] === 'Offer').url = provider + '#adult';
     data['@graph'] = data['@graph'].filter(node => ['#museum', '#childTicket', '#child'].includes(node['@id']));
     const server = createStopRefresh({ query: async () => [{ type: 'node', id: 31, tags: { name: 'Gallery', website, wikidata: 'Q31', opening_hours: '24/7' } }],
       readPage: async url => ({ url: new URL(url.origin === new URL(website).origin ? website : provider), html: '<html lang="en"><script type="application/ld+json">' +

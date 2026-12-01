@@ -86,14 +86,30 @@ export function ticketOffers(graph, identity, website, { referral, diagnostics }
   const pageReference = (value, page) => typeof value === 'string' ? key(value, base) === key(page['@id'] ?? page.url ?? base, base) : sameNode(value, page);
   const landingPages = referral ? graph.nodes.filter(node => (type(node, 'WebPage') || type(node, 'ItemPage')) &&
     canonical(key(node.url ?? node['@id'] ?? base, base)) === canonical(base)) : [];
+  const landingUrl = value => {
+    if (typeof value !== 'string' || !value.trim()) return false;
+    const address = key(value, base);
+    return Boolean(address && visitorWebsite(address) && !new URL(address).hash && canonical(address) === canonical(base));
+  };
   function externalScope(offer, wrapper) {
     if (!referral) return true;
     // Do not mine recommendation widgets or unrelated products in a shop graph.
-    return landingPages.length > 0 && landingPages.every(page => {
+    if (landingPages.length) return landingPages.every(page => {
       const about = list(page.about), primary = list(page.mainEntity);
       if (about.length && (about.length !== 1 || !matches(about[0]))) return false;
       return primary.length === 1 && (sameNode(primary[0], offer) || wrapper && sameNode(primary[0], wrapper) || matches(primary[0]));
     });
+    // Without page metadata, require the bound ticket itself to identify this
+    // exact landing URL. An @id fragment or a shared provider domain is not proof.
+    const entity = wrapper ?? offer;
+    if (!landingUrl(entity.url) || [offer, ...(wrapper ? [wrapper] : [])].some(node => list(node.mainEntityOfPage).some(value =>
+      !landingUrl(typeof value === 'string' ? value : resolve(value)?.url ?? resolve(value)?.['@id'])))) return false;
+    if (!wrapper) {
+      const purpose = [offer.name, offer.description, offer.category].filter(value => typeof value === 'string').join(' ');
+      if (!entryPurpose.test(purpose) || otherPurpose.test(purpose) ||
+          ['Product', 'Service', 'Event', 'Trip', 'TouristTrip', 'ProductGroup'].some(name => type(offer, name))) return false;
+    }
+    return placeNodes.filter(place => list(place.offers).some(value => sameNode(value, offer))).every(matches);
   }
   function supportedWrapper(value) {
     const node = resolve(value);

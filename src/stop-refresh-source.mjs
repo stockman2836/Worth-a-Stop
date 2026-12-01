@@ -56,8 +56,8 @@ function eventRecords(document, zone) {
   return records;
 }
 
-export function createStopRefresh({ query = overpassQuery, readPage = page, now = Date.now } = {}) {
-  const readVisitor = createOfficialVisitorReader({ readPage, now });
+export function createStopRefresh({ query = overpassQuery, readPage = page, now = Date.now, selectFragments } = {}) {
+  const readVisitor = createOfficialVisitorReader({ readPage, now, selectFragments });
   const cache = new Map();
   function save(key, value, ttl = 300000) { if (cache.size >= 200) cache.delete(cache.keys().next().value); cache.set(key, { value, expires: now() + ttl }); return value; }
   const cached = key => cache.get(key)?.expires > now() ? cache.get(key).value : undefined;

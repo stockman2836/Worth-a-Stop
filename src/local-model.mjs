@@ -27,7 +27,7 @@ export function localModelConfig(env = process.env) {
   return { url: url.origin, model };
 }
 
-async function boundedJSON(response) {
+export async function boundedModelJSON(response) {
   const chunks = []; let bytes = 0;
   for await (const chunk of response.body) {
     bytes += chunk.length;
@@ -45,7 +45,7 @@ export async function warmLocalModel({ config = localModelConfig(), signal, fetc
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: config.model, stream: false, think: false,
         keep_alive: '10m', options: { num_ctx: 8192, num_predict: 4, temperature: 0 },
         messages: [{ role: 'user', content: 'Reply OK.' }] }) });
-    return response.ok && (await boundedJSON(response)).done === true && !combined.aborted;
+    return response.ok && (await boundedModelJSON(response)).done === true && !combined.aborted;
   } catch { return false; }
 }
 
@@ -110,7 +110,7 @@ export async function recommendCandidates(input, { config = localModelConfig(), 
           { role: 'user', content: JSON.stringify(request) }] }) });
     if (!response.ok) return { status: 'unavailable', reason, selections: [] };
     reason = 'invalid-response';
-    const result = await boundedJSON(response);
+    const result = await boundedModelJSON(response);
     if (result.done !== true || result.done_reason === 'length') throw Error('Incomplete generation');
     const value = JSON.parse(result.message?.content);
     if (!value || Object.keys(value).length !== 1 || !Array.isArray(value.selections) || value.selections.length > profile.stops) throw Error('Invalid selection');

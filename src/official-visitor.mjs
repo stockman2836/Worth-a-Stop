@@ -4,10 +4,11 @@ import { ticketTables } from './ticket-tables.mjs';
 import { offerGraph, ticketOffers } from './ticket-offers.mjs';
 import { ticketReferrals, ticketLinkLabel, ticketPageUrl } from './ticket-referrals.mjs';
 import { visitorTopic as topic, visitorPrice as price, bookingCondition as booking, visitorLinkLabel as linkLabel } from './ticket-language.mjs';
+import { ticketFragmentTexts, validFragmentSelection, validTicketFragmentInput } from './ticket-fragments.mjs';
 
 // Quotes preserve the source's conditions and currency. No inferred price,
 // availability, translation or reservation requirement is generated here.
-export function visitorPublication(document) {
+export function visitorPublication(document, { includeFragments = false } = {}) {
   const $ = load(document.html);
   const language = ($('html').attr('lang') || 'und').trim();
   const sourceLanguage = /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und';
@@ -38,11 +39,12 @@ export function visitorPublication(document) {
   }
   const tables = ticketTables($, document, sourceLanguage);
   // Graphs stay in the server reader cache, never in the browser snapshot.
-  return { facts, schema, links: [...links].slice(0, 2), ...(tables.length && { ticketTables: tables }), ...(graph && { offerGraph: graph }),
+  return { facts, schema, links: [...links].slice(0, 2), ...(includeFragments && { fragments: ticketFragmentTexts($), fragmentLanguage: sourceLanguage }),
+    ...(tables.length && { ticketTables: tables }), ...(graph && { offerGraph: graph }),
     ...(referrals.length && { ticketReferrals: referrals }) };
 }
 
-export function createOfficialVisitorReader({ readPage = page, now = Date.now, timeout = 9000 } = {}) {
+export function createOfficialVisitorReader({ readPage = page, now = Date.now, timeout = 9000, selectFragments } = {}) {
   const cache = new Map();
   function bind(entry, identity, website) {
     const pages = entry.pages.map(page => ({ ...page, reasons: [] }));let limited = entry.limited;
@@ -66,8 +68,10 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
     signal?.throwIfAborted();
     const saved = cache.get(website);
     if (saved?.expires > now()) return project(saved, website, identity, identities);
+    const deadline = performance.now() + Math.min(timeout, 9000);
     const taskSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(Math.min(timeout, 9000))]);
     const facts = [], tables = [], graphs = [], pages = [], referrals = [], seen = new Set([website]);
+    const fragmentPages = [];
     const record = (url, kind, state, document, publication, referral) => {
       const index = pages.length;
       pages.push({ url, kind, state, checkedAt: now(), schema: publication?.schema ?? 'none',
@@ -85,8 +89,10 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
         taskSignal.throwIfAborted();
         if (document.url.origin !== new URL(website).origin) throw Object.assign(Error('Website redirected outside source'), { code: 'UNLINKED_ORIGIN' });
         read = true;
-        const publication = visitorPublication(document);
+        const publication = visitorPublication(document, { includeFragments: Boolean(selectFragments) });
         const pageIndex = record(url, 'venue', 'read', document, publication);
+        if (publication.fragments?.length) fragmentPages.push({ texts: publication.fragments, url: document.url.href,
+          language: publication.fragmentLanguage, pageIndex });
         if (publication.offerGraph) graphs.push({ graph: publication.offerGraph, pageIndex });
         for (const referral of publication.ticketReferrals ?? []) if (referrals.length < 2 && !referrals.some(previous => previous.to === referral.to)) referrals.push(referral);
         for (const fact of publication.facts) if (!facts.some(previous => previous.text === fact.text) && facts.length < 3) facts.push(fact);
@@ -109,7 +115,40 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
       } catch (error) { signal?.throwIfAborted(); failed = true;record(referral.to, 'provider', failure(error), undefined, undefined, referral); }
     }
     signal?.throwIfAborted();
-    const value = { website, state: !read ? 'unavailable' : failed || taskSignal.aborted ? 'incomplete' : 'checked', checkedAt: now(), facts,
+    // Last resort on first-party pages only. Structured offers and complete
+    // tariff tables cannot be bypassed by a model-selected paragraph.
+    const hasOffers = graphs.some(({ graph }) => graph.nodes.some(node => [].concat(node['@type'] || []).some(value =>
+      typeof value === 'string' && /(?:^|\/)(?:Offer|AggregateOffer)$/.test(value))));
+    let fragmentIncomplete = Boolean(selectFragments && !facts.length && !tables.length && !hasOffers && fragmentPages.length);
+    if (fragmentIncomplete && deadline - performance.now() >= 1600) {
+      const fragments = [];let size = 0;
+      // Published visitor pages precede generic home-page paragraphs.
+      for (const publication of fragmentPages.reverse()) for (const text of publication.texts) {
+        if (fragments.length >= 24 || size + text.length > 6000 || fragments.some(fragment => fragment.text === text)) continue;
+        const id = 'f' + (fragments.length + 1);
+        if (!validTicketFragmentInput({ fragments: [...fragments.map(({ id, text }) => ({ id, text })), { id, text }] })) continue;
+        fragments.push({ id, text, url: publication.url, language: publication.language, pageIndex: publication.pageIndex });size += text.length;
+      }
+      if (fragments.length) {
+        const input = { fragments: fragments.map(({ id, text }) => ({ id, text })) };
+        const selectionSignal = AbortSignal.any([taskSignal, AbortSignal.timeout(1500)]), started = performance.now();
+        try {
+          const result = await selectFragments(structuredClone(input), { signal: selectionSignal, timeoutMs: 1500 });
+          const selection = { fragmentIds: result?.fragmentIds };
+          if (['ok', 'empty'].includes(result?.status) && !selectionSignal.aborted && performance.now() - started < 1500 && validFragmentSelection(selection, input) &&
+              (result.status !== 'empty' || !selection.fragmentIds.length)) {
+            fragmentIncomplete = false;
+            for (const id of selection.fragmentIds) {
+              const fragment = fragments.find(fragment => fragment.id === id);
+              const language = /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(fragment.language) ? fragment.language : 'und';
+              facts.push({ text: fragment.text, language, url: fragment.url });pages[fragment.pageIndex].facts++;
+            }
+          }
+        } catch { signal?.throwIfAborted(); /* Optional inference cannot erase a successfully read website. */ }
+      }
+    }
+    signal?.throwIfAborted();
+    const value = { website, state: !read ? 'unavailable' : failed || taskSignal.aborted || fragmentIncomplete ? 'incomplete' : 'checked', checkedAt: now(), facts,
       ...(tables.length && { ticketTables: tables }) };
     if (cache.size >= 200) cache.delete(cache.keys().next().value);
     const entry = { value, graphs, pages, limited: taskSignal.aborted || pages.some(page => page.state === 'not-read'), expires: now() + (value.state === 'checked' ? 600000 : 60000) };

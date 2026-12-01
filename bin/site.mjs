@@ -12,6 +12,8 @@ import { createMealSearch, createPauseVenueSearch } from '../src/meal-search.mjs
 import { createStopRefresh, validRefreshRequest } from '../src/stop-refresh-source.mjs';
 import { createRecommendationService } from '../src/recommendation-service.mjs';
 import { validRecommendationRequest } from '../src/recommendation-request.mjs';
+import { createLocalModelRuntime } from '../src/local-model-runtime.mjs';
+import { selectTicketFragments } from '../src/ticket-fragment-model.mjs';
 
 const assets = new Map([
   ['/place-knowledge.mjs', ['../web/place-knowledge.mjs', 'text/javascript']],
@@ -111,9 +113,11 @@ const assets = new Map([
 const searchPlaces = createPlaceSearch({ diskCache: process.env.PLACE_CACHE_DIR === 'off' ? undefined :
   createPlaceCache(process.env.PLACE_CACHE_DIR || fileURLToPath(new URL('../.cache/places', import.meta.url))) });
 const walkingRoute = createWalkingRouter();
-const refreshStops = createStopRefresh();
-const recommendations = createRecommendationService({ enabled: process.env.LOCAL_AI_ENABLED !== '0',
+const modelRuntime = createLocalModelRuntime({ enabled: process.env.LOCAL_AI_ENABLED !== '0',
   log: state => console.info('[Worth a Stop][planning]', state) });
+const recommendations = createRecommendationService({ runtime: modelRuntime });
+const refreshStops = createStopRefresh({ ...(process.env.LOCAL_AI_ENABLED !== '0' && { selectFragments: (input, options) => modelRuntime.run(
+  modelOptions => selectTicketFragments(input, modelOptions), { ...options, timeoutMs: 1500 }) }) });
 const searchMeals = createMealSearch({ cache: process.env.PLACE_CACHE_DIR === 'off' ? undefined :
   createPlaceCache(fileURLToPath(new URL('../.cache/meal-venues', import.meta.url)), { limit: 200 }) });
 const searchRest = createPauseVenueSearch({ kind: 'rest', cache: process.env.PLACE_CACHE_DIR === 'off' ? undefined :
@@ -292,4 +296,4 @@ server.listen(Number(process.env.PORT ?? 3000), '127.0.0.1', () => {
   console.log(`Worth a Stop: http://127.0.0.1:${server.address().port}`);
   recommendations.prewarm();
 });
-server.once('close', () => recommendations.close());
+server.once('close', () => { recommendations.close();modelRuntime.close(); });

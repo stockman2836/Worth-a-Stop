@@ -47,7 +47,7 @@ export function placeKnowledge(place, language) {
       ...(offer.referral && { referral: offer.referral }), checkedAt: info.checkedAt });
     for (const fact of info.facts) result.push({ kind: 'official', text: `«${fact.text}»`, language: fact.language,
       source: fact.url, publisher, checkedAt: info.checkedAt });
-    const partial = info.state === 'incomplete' ? language === 'ru' ? 'Сайт прочитан частично. ' : 'Website partially read. ' : '';
+    const partial = info.state === 'incomplete' ? language === 'ru' ? 'Проверка сайта неполная. ' : 'Website check is incomplete. ' : '';
     const explanation = info.ticketOffers?.length ? language === 'ru' ?
       'Цены и условия билетов опубликованы на сайте. Применимость сроков и доступности к дате поездки не подтверждена.' :
       'Ticket prices and conditions are published on the website. Applicability of dates and availability to your trip is unconfirmed.' : info.ticketTables?.length ? language === 'ru' ?

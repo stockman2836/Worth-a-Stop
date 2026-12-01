@@ -39,7 +39,7 @@ else {
     const snapshots = options.pages ? await loadVisitorPageSnapshots(suite, dirname(fixturePath)) : undefined;
     const files = ['../src/ticket-fragment-model.mjs', '../src/ticket-fragments.mjs', '../src/visitor-passages.mjs', '../src/official-visitor-data.mjs', '../src/ticket-language.mjs', '../src/local-model.mjs',
       '../src/ticket-evaluation.mjs', './ai-evaluate.mjs', ...(options.pages ? ['../src/visitor-page-evaluation.mjs', '../src/official-visitor.mjs',
-        '../src/ticket-tables.mjs', '../src/ticket-offers.mjs', '../src/ticket-referrals.mjs', '../src/official-calendars.mjs', '../package-lock.json'] : [])];
+        '../src/ticket-tables.mjs', '../src/ticket-offers.mjs', '../src/ticket-referrals.mjs', '../src/visitor-place-binding.mjs', '../src/official-calendars.mjs', '../package-lock.json'] : [])];
     const sources = await Promise.all(files.map(file => readFile(new URL(file, import.meta.url))));
     const codeSha256 = createHash('sha256');sources.forEach((source, index) => codeSha256.update(files[index]).update('\0').update(source).update('\0'));
     const metadata = options.noModel ? [] : await Promise.all(['/api/tags', '/api/version'].map(async path => {

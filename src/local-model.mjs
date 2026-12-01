@@ -86,7 +86,7 @@ export async function recommendCandidates(input, { config = localModelConfig(), 
     maxStops: profile.stops, maxWalkingLegMinutes: profile.walk,
     candidates: catalogue.map(({ stop, item, id }) => {
       const description = placeKnowledge(stop, input.language).find(value => value.kind === 'description' && value.text.length <= 180);
-      const visitorCondition = stop.officialInfo?.facts.find(fact => visitorQuoteText(fact).length <= 280);
+      const visitorCondition = stop.officialInfo?.facts.find(fact => fact.place === stop.url && visitorQuoteText(fact).length <= 280);
       return { id, type: stop.type, name: placeName(stop, input.language).slice(0, 96),
       category: String(item.category || stop.type).slice(0, 60), location: stop.location,
       distanceFromStartKm: distanceKm(origin, stop.location),

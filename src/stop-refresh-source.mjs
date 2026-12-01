@@ -115,7 +115,8 @@ export function createStopRefresh({ query = overpassQuery, readPage = page, now 
       }
       const publication = publications.get(value.website);
       const { identity, ...record } = value;
-      const { ticketOffersBySource, ticketDiagnosticsBySource, ...snapshot } = publication ?? {};
+      const { publicationsBySource, ticketOffersBySource, ticketDiagnosticsBySource, ...sharedSnapshot } = publication ?? {};
+      const { ticketDiagnostics: scopedDiagnostics, ...snapshot } = publicationsBySource?.get(source) ?? sharedSnapshot;
       const offers = ticketOffersBySource?.get(identity?.source);
       const diagnostics = ticketDiagnosticsBySource?.get(source) ?? { source, website: value.website ?? null,
         checkedAt: publication?.checkedAt ?? value.checkedAt, state: value.website ? 'not-started' : 'no-website',

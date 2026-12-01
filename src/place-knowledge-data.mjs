@@ -24,7 +24,7 @@ export function placeKnowledge(place, language) {
   if (validOfficialVisitorInfo(place.officialInfo, place.url)) {
     const info = place.officialInfo;
     const publisher = language === 'ru' ? 'Сайт из OSM' : 'Website listed in OSM';
-    for (const table of info.ticketTables ?? []) result.push({ kind: 'ticket-table', table, language: table.language,
+    for (const table of info.ticketTables ?? []) result.push({ kind: 'ticket-table', table, language: table.language, general: table.place !== place.url,
       source: table.url, publisher, checkedAt: info.checkedAt });
     const labels = language === 'ru' ? { price: 'Цена', category: 'Категория', validFrom: 'Начало действия предложения', validThrough: 'Окончание действия предложения',
       priceValidUntil: 'Цена действует до (по публикации)', availabilityStarts: 'Начало доступности предложения', availabilityEnds: 'Окончание доступности предложения',
@@ -45,7 +45,7 @@ export function placeKnowledge(place, language) {
       language: offer.language, source: offer.url,
       publisher: offer.referral ? (language === 'ru' ? 'Билетный сервис' : 'Ticket provider') + ' · ' + new URL(offer.url).hostname : publisher,
       ...(offer.referral && { referral: offer.referral }), checkedAt: info.checkedAt });
-    for (const fact of info.facts) result.push({ kind: 'official', text: `«${fact.text}»`, ...(fact.context && { context: [...fact.context] }), language: fact.language,
+    for (const fact of info.facts) result.push({ kind: 'official', text: `«${fact.text}»`, ...(fact.context && { context: [...fact.context] }), language: fact.language, general: fact.place !== place.url,
       source: fact.url, publisher, checkedAt: info.checkedAt });
     const partial = info.state === 'incomplete' ? language === 'ru' ? 'Проверка сайта неполная. ' : 'Website check is incomplete. ' : '';
     const explanation = info.ticketOffers?.length ? language === 'ru' ?

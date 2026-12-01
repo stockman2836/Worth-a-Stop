@@ -27,7 +27,7 @@ export function recommendationRequest(city, context, candidates, { language, pac
     ...(validVisitorInfo(item.visitorInfo, item.url) && { visitorInfo: item.visitorInfo }),
     ...(validOfficialVisitorInfo(item.officialInfo, item.url) && { officialInfo: {
       source: item.officialInfo.source, website: item.officialInfo.website, state: item.officialInfo.state,
-      checkedAt: item.officialInfo.checkedAt, facts: item.officialInfo.facts.filter(fact => visitorQuoteText(fact).length <= 280).slice(0, 1),
+      checkedAt: item.officialInfo.checkedAt, facts: item.officialInfo.facts.filter(fact => fact.place === item.url && visitorQuoteText(fact).length <= 280).slice(0, 1),
     } }) });
   return { city: { id: city.id, name: city.name, timezone: city.timezone, latitude: city.latitude, longitude: city.longitude },
     day: context.day, startTime: context.startTime, endTime: context.endTime, origin: context.origin,

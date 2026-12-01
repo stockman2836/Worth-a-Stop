@@ -4,15 +4,30 @@ import { renderTicketDiagnostics } from './ticket-diagnostics.mjs';
 export function renderPlaceKnowledge(element, place, language, { diagnostics = true } = {}) {
   const open = element.open, entries = placeKnowledge(place, language);
   const moreOpen = Boolean(element.querySelector('.place-knowledge-more')?.open);
+  const generalOpen = Boolean(element.querySelector('.place-knowledge-general')?.open);
   const report = diagnostics ? renderTicketDiagnostics(place.ticketDiagnostics, place.url, language) : null;
   if (report) report.open = Boolean(element.querySelector('.ticket-diagnostics')?.open);
   element.className = 'place-knowledge'; element.hidden = !entries.length && !report; element.replaceChildren();
   if (element.hidden) return;
   const summary = document.createElement('summary'); summary.textContent = language === 'ru' ? 'О месте' : 'About this place';
   element.append(summary); element.open = open;
-  const extraCount = entries.filter(entry => entry.kind === 'official').length - 3;
-  let officialCount = 0, more;
+  const extraCount = entries.filter(entry => entry.kind === 'official' && !entry.general).length - 3;
+  const generalCount = entries.filter(entry => entry.general).length;
+  let officialCount = 0, more, general;
   for (const entry of entries) {
+    let target = element;
+    if (entry.general) {
+      if (!general) {
+        general = document.createElement('details'); general.className = 'place-knowledge-general'; general.open = generalOpen;
+        const label = document.createElement('summary'); label.lang = language;
+        label.textContent = language === 'ru' ? `Общая публикация сайта (${generalCount})` : `General website publication (${generalCount})`;
+        const note = document.createElement('p'); note.lang = language;
+        note.textContent = language === 'ru' ? 'Связь этих условий с выбранным местом не подтверждена. Проверьте филиал по ссылке на источник.' :
+          'These conditions are not confirmed for this place. Check the branch in the linked source.';
+        general.append(label, note); element.append(general);
+      }
+      target = general;
+    }
     const paragraph = document.createElement('p'); paragraph.className = 'place-knowledge-fact';
     paragraph.lang = entry.language;
     if (entry.kind === 'ticket-table') {
@@ -37,7 +52,7 @@ export function renderPlaceKnowledge(element, place, language, { diagnostics = t
       }
       table.append(body); scroll.append(table); figure.append(scroll);
       for (const note of entry.table.notes) { const text = document.createElement('p'); text.className = 'ticket-table-note'; text.textContent = note; figure.append(text); }
-      element.append(figure);
+      target.append(figure);
     } else if (entry.context) {
       const context = document.createElement('span'); context.className = 'place-knowledge-context'; context.textContent = entry.context.join(' / ');
       const quote = document.createElement('span'); quote.className = 'place-knowledge-quote'; quote.textContent = entry.text;
@@ -52,7 +67,7 @@ export function renderPlaceKnowledge(element, place, language, { diagnostics = t
       venue.textContent = language === 'ru' ? 'По ссылке с сайта места' : 'Linked from the venue website';
       paragraph.append(' · ', venue);
     }
-    if (entry.kind === 'official' && ++officialCount > 3) {
+    if (entry.kind === 'official' && !entry.general && ++officialCount > 3) {
       if (!more) {
         more = document.createElement('details'); more.className = 'place-knowledge-more'; more.open = moreOpen;
         const label = document.createElement('summary'); label.lang = language;
@@ -60,7 +75,7 @@ export function renderPlaceKnowledge(element, place, language, { diagnostics = t
         more.append(label); element.append(more);
       }
       more.append(paragraph);
-    } else element.append(paragraph);
+    } else target.append(paragraph);
   }
   const dates = [...new Map(entries.map(entry => [entry.publisher, entry])).values()];
   const note = document.createElement('p'); note.className = 'place-knowledge-date';

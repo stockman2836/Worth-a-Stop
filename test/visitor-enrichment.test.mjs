@@ -82,7 +82,7 @@ test('every passage near the UTF-8 input limit reaches classification without lo
 });
 
 test('planner requests keep the full stored publication on device and send one complete fitting condition', () => {
-  const facts = [long, ...prices, other].map(text => ({ text, language: 'en', url: website }));
+  const facts = [long, ...prices, other].map(text => ({ text, language: 'en', url: website, place: source }));
   const officialInfo = { source, website, state: 'checked', checkedAt: 1000, facts };
   const request = recommendationRequest({ id: 1, name: 'Town', timezone: 'UTC', latitude: 0, longitude: 0 },
     { day: '2030-06-10', startTime: '09:00', endTime: '17:00', origin: { latitude: 0, longitude: 0 } },

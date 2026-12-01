@@ -103,14 +103,15 @@ test('review and storage preserve older facts on failure or partial reads, and r
 });
 
 test('reviewed quotes reach candidate preparation and the local model as bounded source data', async () => {
-  const input = unvisitedCandidates({ places: [{ name: 'Museum', url: source, latitude: 0, longitude: 0, category: 'museum', hours: '24/7' }], events: [] }, [place()]);
+  const confirmed = place();confirmed.officialInfo.facts[0].place = source;
+  const input = unvisitedCandidates({ places: [{ name: 'Museum', url: source, latitude: 0, longitude: 0, category: 'museum', hours: '24/7' }], events: [] }, [confirmed]);
   assert.equal(input.places[0].officialInfo.facts[0].text, ticket);
   const city = { id: 1, name: 'Town', timezone: 'UTC', latitude: 0, longitude: 0 };
   const request = recommendationRequest(city, { day: '2030-06-10', startTime: '09:00', endTime: '17:00', origin: { latitude: 0, longitude: 0 } }, input,
     { language: 'en', pace: 'balanced', interests: [] });
   await recommendCandidates(request, { fetchResponse: async (_url, options) => {
     const candidate = JSON.parse(JSON.parse(options.body).messages[1].content).candidates[0];
-    assert.deepEqual(candidate.publishedVisitorConditions, publication().facts);
+    assert.deepEqual(candidate.publishedVisitorConditions, confirmed.officialInfo.facts);
     return Response.json({ done: true, message: { content: '{"selections":[]}' } });
   } });
   for (const context of [['Children under 6'], ['Published audience eligibility '.repeat(10).trim()]]) {

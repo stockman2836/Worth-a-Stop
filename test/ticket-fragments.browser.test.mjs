@@ -10,7 +10,7 @@ test('fallback source quotes remain collapsed, require review and retain their o
     const quote = fragments[0].text + ' Please retain this document during the visit.'.repeat(7) + ' Optional guided tour costs an extra 5 EUR.', source = 'https://www.openstreetmap.org/node/31', website = 'https://museum.example/';
     const ordinary = Array.from({ length: 4 }, (_, index) => `<p>Admission for category ${index} costs ${index + 10} EUR.</p>`).join('');
     const refresh = createStopRefresh({ query: async () => [{ type: 'node', id: 31, tags: { name: 'Museum', website, wikidata: 'Q31', opening_hours: '24/7' } }],
-      readPage: async url => ({ url, html: `<html lang="ja"><main>${ordinary}<p>${quote}</p></main></html>` }),
+      readPage: async url => ({ url, html: `<html lang="ja"><main itemscope itemtype="https://schema.org/Museum"><link itemprop="sameAs" href="${source}">${ordinary}<p>${quote}</p></main></html>` }),
       selectFragments: async () => ({ status: 'ok', fragmentIds: ['f1'] }) });
     const payload = await refresh({ timeZone: 'UTC', items: [{ key: '0', type: 'osm', url: source }] });
     const { evaluate, errors } = await browserHarness(t);
@@ -41,6 +41,14 @@ test('fallback source quotes remain collapsed, require review and retain their o
         check(details.querySelector('a[href="https://museum.example/"]'),'The original source must remain linked');
         check(details.textContent.includes('(JA)'),'The source language must be labelled');
         check(!details.querySelector('table')&&!details.textContent.includes('qwen'),'An excerpt must not become a universal structured price or model UI');
+        const legacy=structuredClone(saved);for(const fact of legacy.officialInfo.facts)delete fact.place;
+        renderPlaceKnowledge(details,legacy,language);
+        const general=details.querySelector('.place-knowledge-general');
+        check(general&&!general.open&&!details.querySelector('.place-knowledge-more'),'Unbound legacy quotes must be grouped as a general publication');
+        check(general.querySelector('summary').textContent===(language==='ru'?'Общая публикация сайта (5)':'General website publication (5)'),'General publications must have a localized disclosure');
+        check(general.textContent.includes(language==='ru'?'не подтверждена':'not confirmed'),'Missing venue applicability must be explicit');
+        general.open=true;renderPlaceKnowledge(details,legacy,language);
+        check(details.querySelector('.place-knowledge-general').open,'Rerendering must preserve an opened general publication');
       }
     })()`);
     assert.deepEqual(errors, []);

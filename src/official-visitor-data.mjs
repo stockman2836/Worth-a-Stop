@@ -86,11 +86,12 @@ export function validOfficialVisitorInfo(value, source) {
     Number.isFinite(value.checkedAt) && value.checkedAt >= 0 && value.checkedAt <= Date.now() &&
     Array.isArray(value.facts) && value.facts.length <= visitorQuoteLimits.count && value.facts.every(fact =>
       validVisitorQuoteText(fact) &&
+      (fact.place === undefined || fact.place === source) &&
       typeof fact.language === 'string' && /^(?:[a-z]{2,3})(?:-[a-zA-Z]{2,8})*$/.test(fact.language) &&
       validSourceUrl(fact.url) && new URL(fact.url).origin === new URL(value.website).origin) &&
     value.facts.reduce((sum, fact) => sum + visitorQuoteText(fact).length, 0) <= visitorQuoteLimits.collection &&
     (value.ticketTables === undefined || Array.isArray(value.ticketTables) && value.ticketTables.length <= 2 &&
-      value.ticketTables.every(table => validTicketTable(table) && new URL(table.url).origin === new URL(value.website).origin)) &&
+      value.ticketTables.every(table => validTicketTable(table) && (table.place === undefined || table.place === source) && new URL(table.url).origin === new URL(value.website).origin)) &&
     (value.ticketOffers === undefined || Array.isArray(value.ticketOffers) && value.ticketOffers.length <= 6 &&
       value.ticketOffers.every(offer => validTicketOffer(offer, source) && (offer.referral === undefined ?
         new URL(offer.url).origin === new URL(value.website).origin : validTicketReferral(offer.referral, value.website, offer.url)))));

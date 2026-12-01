@@ -7,8 +7,9 @@ import { visitorTopic as topic, visitorPrice as price, bookingCondition as booki
 import { ticketFragmentCandidates, validFragmentSelection, validTicketFragmentInput } from './ticket-fragments.mjs';
 import { visitorPassages } from './visitor-passages.mjs';
 import { validVisitorQuoteText, visitorQuoteLimits, visitorQuoteText } from './official-visitor-data.mjs';
+import { createVisitorScopeReader, visitorEvidenceKey, bindVisitorItem } from './visitor-place-binding.mjs';
 
-const sameQuote = (first, second) => first.text === second.text && JSON.stringify(first.context) === JSON.stringify(second.context);
+const sameQuote = (first, second) => first.url === second.url && first.text === second.text && JSON.stringify(first.context) === JSON.stringify(second.context);
 function addQuote(facts, fact) {
   if (facts.some(previous => sameQuote(previous, fact))) return 'duplicate';
   if (facts.length >= visitorQuoteLimits.count || facts.reduce((sum, previous) => sum + visitorQuoteText(previous).length, 0) + visitorQuoteText(fact).length > visitorQuoteLimits.collection) return 'limited';
@@ -37,16 +38,28 @@ export function visitorPublication(document, { includeFragments = false } = {}) 
     } catch { /* Unsupported link. */ }
   }
   $('nav,footer,header').remove();
-  for (const passage of visitorPassages($)) {
+  const passages = visitorPassages($), readScope = createVisitorScopeReader($), scopes = new Map();
+  const rememberScope = (item, node, heading) => {
+    const key = visitorEvidenceKey(item), values = scopes.get(key) ?? [];
+    const ids = readScope(node, heading);
+    if (!values.some(value => JSON.stringify(value) === JSON.stringify(ids))) values.push(ids);
+    scopes.set(key, values);
+  };
+  for (const passage of passages) {
     const { text, context } = passage;
     if (!validVisitorQuoteText(passage) || text.length < 12 || !topic.test(text) || !(price.test(text) || booking.test(text))) continue;
     const result = addQuote(facts, { text, ...(context && { context }), language: sourceLanguage, url: document.url.href });
     factsLimited ||= result === 'limited';
   }
-  const tables = ticketTables($, document, sourceLanguage);
+  const tables = ticketTables($, document, sourceLanguage, { onTable: (table, node) => rememberScope(table, node) });
   const candidates = includeFragments ? ticketFragmentCandidates($) : [];
+  const relevant = new Set([...facts, ...candidates.map(item => ({ ...item.quote, url: document.url.href }))].map(visitorEvidenceKey));
+  for (const passage of passages) {
+    const item = { text: passage.text, ...(passage.context && { context: passage.context }), url: document.url.href };
+    if (relevant.has(visitorEvidenceKey(item))) rememberScope(item, passage.node, passage.section);
+  }
   // Graphs stay in the server reader cache, never in the browser snapshot.
-  return { facts, factsLimited, schema, links: [...links].slice(0, 2), ...(includeFragments && { fragments: candidates.map(item => item.text), fragmentQuotes: candidates.map(item => item.quote), fragmentLanguage: sourceLanguage }),
+  return { facts, factsLimited, scopes, schema, links: [...links].slice(0, 2), ...(includeFragments && { fragments: candidates.map(item => item.text), fragmentQuotes: candidates.map(item => item.quote), fragmentLanguage: sourceLanguage }),
     ...(tables.length && { ticketTables: tables }), ...(graph && { offerGraph: graph }),
     ...(referrals.length && { ticketReferrals: referrals }) };
 }
@@ -61,14 +74,17 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
       limited ||= Boolean(diagnostics.limited);return offers;
     });
     const unique = [...new Map(found.map(offer => [JSON.stringify(offer), offer])).values()], offers = unique.slice(0, 6);
-    return { ...entry.value, ...(offers.length && { ticketOffers: offers }), ...(identity && { ticketDiagnostics: {
+    const scoped = values => values.map(item => bindVisitorItem(item, entry.scopes.get(visitorEvidenceKey(item)), identity)).filter(Boolean);
+    return { ...entry.value, facts: scoped(entry.value.facts),
+      ...(entry.value.ticketTables && { ticketTables: scoped(entry.value.ticketTables) }),
+      ...(offers.length && { ticketOffers: offers }), ...(identity && { ticketDiagnostics: {
       source: identity.source, website, state: 'checked', checkedAt: entry.value.checkedAt, limited: limited || unique.length > 6, pages,
     } }) };
   }
   function project(entry, website, identity, identities) {
     if (!identities) return bind(entry, identity, website);
     const values = identities.map(identity => [identity.source, bind(entry, identity, website)]);
-    return { ...entry.value, ticketOffersBySource: new Map(values.map(([source, value]) => [source, value.ticketOffers ?? []])),
+    return { ...entry.value, publicationsBySource: new Map(values), ticketOffersBySource: new Map(values.map(([source, value]) => [source, value.ticketOffers ?? []])),
       ticketDiagnosticsBySource: new Map(values.map(([source, value]) => [source, value.ticketDiagnostics])) };
   }
   return async (website, { signal, identity, identities } = {}) => {
@@ -78,7 +94,7 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
     const deadline = performance.now() + Math.min(timeout, 9000);
     const taskSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(Math.min(timeout, 9000))]);
     const facts = [], tables = [], graphs = [], pages = [], referrals = [], seen = new Set([website]);
-    const fragmentPages = [];
+    const fragmentPages = [], scopes = new Map();
     const record = (url, kind, state, document, publication, referral) => {
       const index = pages.length;
       pages.push({ url, kind, state, checkedAt: now(), schema: publication?.schema ?? 'none',
@@ -97,6 +113,7 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
         if (document.url.origin !== new URL(website).origin) throw Object.assign(Error('Website redirected outside source'), { code: 'UNLINKED_ORIGIN' });
         read = true;
         const publication = visitorPublication(document, { includeFragments: Boolean(selectFragments) });
+        for (const [key, values] of publication.scopes) scopes.set(key, [...(scopes.get(key) ?? []), ...values]);
         const pageIndex = record(url, 'venue', 'read', document, publication);
         if (publication.fragments?.length) fragmentPages.push({ texts: publication.fragments, quotes: publication.fragmentQuotes, url: document.url.href,
           language: publication.fragmentLanguage, pageIndex });
@@ -129,7 +146,7 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
       typeof value === 'string' && /(?:^|\/)(?:Offer|AggregateOffer)$/.test(value))));
     const pendingPages = fragmentPages.map(publication => ({ ...publication,
       candidates: publication.texts.map((text, index) => ({ text, quote: publication.quotes[index] }))
-        .filter(candidate => !facts.some(fact => sameQuote(fact, candidate.quote))) }));
+        .filter(candidate => !facts.some(fact => sameQuote(fact, { ...candidate.quote, url: publication.url }))) }));
     let fragmentIncomplete = Boolean(selectFragments && !hasOffers && pendingPages.some(publication => publication.candidates.length) && !quoteLimited);
     if (fragmentIncomplete && deadline - performance.now() >= 1600) {
       const fragments = [];let size = 0;
@@ -164,7 +181,7 @@ export function createOfficialVisitorReader({ readPage = page, now = Date.now, t
     const value = { website, state: !read ? 'unavailable' : failed || taskSignal.aborted || fragmentIncomplete || quoteLimited ? 'incomplete' : 'checked', checkedAt: now(), facts,
       ...(tables.length && { ticketTables: tables }) };
     if (cache.size >= 200) cache.delete(cache.keys().next().value);
-    const entry = { value, graphs, pages, limited: quoteLimited || taskSignal.aborted || pages.some(page => page.state === 'not-read'), expires: now() + (value.state === 'checked' ? 600000 : 60000) };
+    const entry = { value, graphs, pages, scopes, limited: quoteLimited || taskSignal.aborted || pages.some(page => page.state === 'not-read'), expires: now() + (value.state === 'checked' ? 600000 : 60000) };
     cache.set(website, entry);
     return project(entry, website, identity, identities);
   };

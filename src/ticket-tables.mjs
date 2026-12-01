@@ -38,7 +38,7 @@ function columnHeaders($, rows) {
 // Preserve a complete small publication, not one guessed universal price.
 // Unsupported body spans, unresolved footnotes and oversized sections are omitted
 // as a whole rather than silently dropping visitor categories or conditions.
-export function ticketTables($, document, language) {
+export function ticketTables($, document, language, { onTable = () => {} } = {}) {
   const result = [];
   let heading = '';
   for (const node of $('h1,h2,h3,h4,table').toArray()) {
@@ -93,7 +93,7 @@ export function ticketTables($, document, language) {
     for (const marker of markers) if (!notes.some(note => note.startsWith(marker) || note.startsWith('[' + marker + ']'))) unresolved = true;
     for (const marker of ['*', '†', '‡']) if (rows.some(row => row.some(value => value.includes(marker))) && !notes.some(note => note.includes(marker))) unresolved = true;
     const value = { title, headers, rows, notes, language, url: document.url.href };
-    if (!unresolved && validTicketTable(value)) result.push(value);
+    if (!unresolved && validTicketTable(value)) { result.push(value);onTable(value, node); }
     if (result.length === 2) break;
   }
   return result;

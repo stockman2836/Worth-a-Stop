@@ -41,7 +41,7 @@ export function visitorPassages($) {
     if (!usable($, node)) continue;
     const active = stack.filter(heading => heading.boundary && $(node).parents().toArray().includes(heading.boundary));
     const context = active.map(heading => heading.text).filter(Boolean);
-    result.push({ text: textOf($, node), ...(context.length && { context }), section: active.at(-1)?.node ?? scope ?? null });
+    result.push({ text: textOf($, node), ...(context.length && { context }), node, section: active.at(-1)?.node ?? scope ?? null });
   }
   return result;
 }

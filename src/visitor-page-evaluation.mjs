@@ -113,8 +113,21 @@ export async function evaluateVisitorPages(suite, { snapshots, config, repeats =
     }, ...(!noModel && { selectFragments: async (input, options) => {
       sent.push(...input.fragments.map(fragment => fragment.text));const began = performance.now();
       let result;
-      try { result = warmupResult.status === 'unavailable' ? { status: 'unavailable', fragmentIds: [] } : await select(input, { ...options, config });return result; }
-      finally { modelCalls.push({ status: ['ok', 'empty'].includes(result?.status) ? result.status : 'unavailable', elapsedMs: performance.now() - began }); }
+      try {
+        result = warmupResult.status === 'unavailable' ? { status: 'unavailable', reason: 'warmup', fragmentIds: [] } : await select(input, { ...options, config });
+        return result;
+      } finally {
+        const elapsedMs = performance.now() - began;
+        const completed = ['ok', 'empty'].includes(result?.status);
+        const timedOut = options.signal?.reason?.name === 'TimeoutError' || elapsedMs >= options.timeoutMs || result?.reason === 'timeout';
+        const reason = timedOut ? 'timeout' : ['warmup', 'invalid-response'].includes(result?.reason) ? result.reason : 'unavailable';
+        modelCalls.push({
+          status: completed && !timedOut ? result.status : 'unavailable',
+          elapsedMs,
+          passages: input.fragments.length,
+          ...(completed && !timedOut ? (result.timing && { timing: result.timing }) : { reason }),
+        });
+      }
     } }) });
     let result;
     try { result = await reader(item.website, { signal }); }

@@ -425,6 +425,10 @@ During the subsequent venue-binding checks, the model-enabled replay failed its 
 
 To capture new public source responses, run `npm run ai:pages:capture -- <url> ...` with up to five URLs. It uses the existing anonymous loader and bounded visitor-link/referral crawl and writes compressed, content-addressed HTML plus `capture-index.json` under `.cache/visitor-pages`. Recorded blocked/unavailable requests remain explicit. It does not update reviewed fixtures or expected answers; review those independently before replacing a snapshot. Capture and evaluation commands do not start the website or execute downloaded scripts.
 
+Page audit reports include wall time, passage count and, when Ollama returns them, load, prompt processing and generation times with token counts. A missing measurement is `null`. Unavailable calls include a reason such as `timeout` or `warmup`. Cancelled inference may finish without returning any backend timings.
+
+On the current machine, five rounds of `npm run ai:evaluate -- --pages --repeats 5 --report .cache/ai/visitor-page-speed-profiled.json` retained 40/40 reviewed conditions and completed all 15 classifications within 1,500 ms. The longest classification took 1,132 ms. On the two larger pages, warm prompt processing took up to 25 ms and generation averaged 874–968 ms for 98–108 tokens. The runtime log confirmed full GPU layer offload. This run did not reproduce the earlier timeouts. An integer label array, a compact JSON instruction and a binary mask were tested against the same pages and failed the quality audit, so the existing response format remains in use.
+
 We keep ideas and acceptance criteria in a local `ROADMAP.md` at the repository root. Git ignores this file. We build one end-to-end feature at a time. Once it works through the website or CLI, we document how to use it here and remove the completed item from the roadmap.
 
 We maintain a single application and keep data access separate from presentation. We introduce shared abstractions when multiple parts of the app need them. Cities such as Budapest serve as test cases. The app fetches its data automatically from external sources.

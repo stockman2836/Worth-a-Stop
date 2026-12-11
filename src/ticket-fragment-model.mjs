@@ -3,6 +3,19 @@ import { validTicketFragmentInput, candidateTicketText } from './ticket-fragment
 
 const topics = ['visit', 'parking', 'restaurant', 'tour', 'shop', 'directions', 'other'];
 
+function classifierTiming(response) {
+  const { load_duration, prompt_eval_duration, prompt_eval_count, eval_duration, eval_count } = response;
+  const milliseconds = value => Number.isFinite(value) && value >= 0 ? value / 1e6 : null;
+  const tokens = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  return {
+    loadMs: milliseconds(load_duration),
+    promptMs: milliseconds(prompt_eval_duration),
+    promptTokens: tokens(prompt_eval_count),
+    generationMs: milliseconds(eval_duration),
+    generatedTokens: tokens(eval_count),
+  };
+}
+
 export async function selectTicketFragments(input, { config = localModelConfig(), signal, timeoutMs = 1500, fetchResponse = fetch } = {}) {
   if (!validTicketFragmentInput(input)) throw Error('Invalid ticket fragments');
   input = { fragments: input.fragments.filter(fragment => candidateTicketText(fragment.text)) };
@@ -32,7 +45,9 @@ export async function selectTicketFragments(input, { config = localModelConfig()
     combined.throwIfAborted();if (performance.now() - started >= timeoutMs) return fallback('timeout');
     const fragmentIds = input.fragments
       .filter((_, index) => result.topics[index] === 'visit').map(fragment => fragment.id);
-    return { status: fragmentIds.length ? 'ok' : 'empty', fragmentIds };
+    const timing = classifierTiming(value);
+    return { status: fragmentIds.length ? 'ok' : 'empty', fragmentIds,
+      ...(Object.values(timing).some(metric => metric !== null) && { timing }) };
   } catch {
     signal?.throwIfAborted();return fallback(combined.aborted || performance.now() - started >= timeoutMs ? 'timeout' : 'invalid-response');
   }

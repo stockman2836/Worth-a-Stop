@@ -79,6 +79,18 @@ test('identical passage sequences produce identical requests and decisions map t
   assert.equal(new Set(bodies).size, 1);
 });
 
+test('completed classification reports available timing without confusing missing data with zero', async () => {
+  const result = await selectTicketFragments({ fragments: [fragments[0]] }, {
+    fetchResponse: async () => Response.json({
+      done: true, message: { content: '{"topics":["visit"]}' },
+      load_duration: 0, prompt_eval_duration: 240_000_000, prompt_eval_count: 600, eval_duration: 90_000_000,
+    }),
+  });
+  assert.deepEqual(result, { status: 'ok', fragmentIds: ['f1'], timing: {
+    loadMs: 0, promptMs: 240, promptTokens: 600, generationMs: 90, generatedTokens: null,
+  } });
+});
+
 test('invalid topics, wrong decision counts, invented fields and incomplete or oversized responses are rejected', async () => {
   for (const value of [{ fragmentIds: ['unknown'] }, { fragmentIds: ['f1'] }, { topics: ['visit'] },
     { topics: ['visit', 'unknown', 'visit', 'other'] }, { topics: ['visit', 'other', 'visit', 'other', 'other'] },

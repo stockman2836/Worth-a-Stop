@@ -429,6 +429,21 @@ Page audit reports include wall time, passage count and, when Ollama returns the
 
 On the current machine, five rounds of `npm run ai:evaluate -- --pages --repeats 5 --report .cache/ai/visitor-page-speed-profiled.json` retained 40/40 reviewed conditions and completed all 15 classifications within 1,500 ms. The longest classification took 1,132 ms. On the two larger pages, warm prompt processing took up to 25 ms and generation averaged 874–968 ms for 98–108 tokens. The runtime log confirmed full GPU layer offload. This run did not reproduce the earlier timeouts. An integer label array, a compact JSON instruction and a binary mask were tested against the same pages and failed the quality audit, so the existing response format remains in use.
 
+### Comparing local visitor classifiers
+
+The visitor classifier was compared with Qwen3 4B and [Qwen3 1.7B](https://ollama.com/library/qwen3:1.7b) on the same RTX 4070 SUPER and Ollama 0.40.19. Each HTML run used the same three frozen pages for five rounds and the production 1,500 ms deadline. The three fictional suites used their default three rounds. Each benchmark warmed its model before scoring its attempts.
+
+| Model and workload | Reviewed conditions retained | Reviewed unwanted passages | Timeouts | Successful call median / max |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen3 4B, no added load | 40/40 | 0 | 0/15 | 974 / 1,180 ms |
+| Qwen3 1.7B, no added load | 39/40 | 6 | 0/15 | 322 / 403 ms |
+| Qwen3 4B, added GPU load | 21/40 | 0 | 9/15 | 1,100 / 1,275 ms |
+| Qwen3 1.7B, added GPU load | 39/40 | 6 | 0/15 | 405 / 774 ms |
+
+The smaller model missed a reviewed disability admission condition and returned transport directions from the Tokyo page. It also matched only 27 of 72 fictional selections exactly, compared with 72 of 72 for 4B. The default stays on Qwen3 4B.
+
+To repeat the HTML comparison, set `LOCAL_AI_MODEL` to each tag in turn and run `npm run ai:evaluate -- --pages --repeats 5 --report <path>` with a separate report per tag. The reports record model digests and per-call timings. The added GPU load used a second local Ollama process on port 11436 repeatedly generating up to 512 tokens with Qwen3 4B on the same card. The classifier used its own process and the same deadline. The extra process completed 2,560 output tokens, and a GPU sample during the run showed 94% utilization. Timings depend on the machine and other GPU work. Local results are under `.cache/ai/compare-idle-*` and `.cache/ai/compare-loaded-*`.
+
 We keep ideas and acceptance criteria in a local `ROADMAP.md` at the repository root. Git ignores this file. We build one end-to-end feature at a time. Once it works through the website or CLI, we document how to use it here and remove the completed item from the roadmap.
 
 We maintain a single application and keep data access separate from presentation. We introduce shared abstractions when multiple parts of the app need them. Cities such as Budapest serve as test cases. The app fetches its data automatically from external sources.

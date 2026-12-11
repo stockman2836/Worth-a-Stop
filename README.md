@@ -444,6 +444,23 @@ The smaller model missed a reviewed disability admission condition and returned 
 
 To repeat the HTML comparison, set `LOCAL_AI_MODEL` to each tag in turn and run `npm run ai:evaluate -- --pages --repeats 5 --report <path>` with a separate report per tag. The reports record model digests and per-call timings. The added GPU load used a second local Ollama process on port 11436 repeatedly generating up to 512 tokens with Qwen3 4B on the same card. The classifier used its own process and the same deadline. The extra process completed 2,560 output tokens, and a GPU sample during the run showed 94% utilization. Timings depend on the machine and other GPU work. Local results are under `.cache/ai/compare-idle-*` and `.cache/ai/compare-loaded-*`.
 
+### Measuring passage limits
+
+`npm run ai:evaluate -- --pages --max-passages 12 --repeats 5 --report .cache/ai/batch-loaded-12.json` measures a smaller classifier batch. The option accepts 1–24 in model-enabled page mode. It takes the first passages in the existing order, with no change to extraction, page crawling, classifier prompt, or production deadline. The report lists each batch size and the number of passages left out. A reviewed condition removed before inference has the `batch-limit` stage, which is tracked separately from timeouts and model selection errors.
+
+The Qwen3 4B comparison under added GPU load used the same three pages and five rounds per limit. The second local process generated 5,632 tokens during the sweep.
+
+| Maximum passages | Conditions retained | Conditions omitted before inference | Timeouts |
+| ---: | ---: | ---: | ---: |
+| 24 | 21/40 | 0 | 9/15 |
+| 16 | 19/40 | 0 | 11/15 |
+| 12 | 25/40 | 0 | 5/15 |
+| 8 | 25/40 | 10 | 0/15 |
+
+At 12 passages, all reviewed conditions still reached the model when needed, but the Tokyo page timed out in all five attempts. At eight passages the two Tokyo eligibility conditions were cut before inference, and the model missed the remaining reviewed ticket validity passage. Both limits retained 25/40 for different reasons. The production batch limit stays at 24. Results describe one local workload and three pages. Reports are in `.cache/ai/batch-loaded-*.json`.
+
+Without added load, a three-round replay retained 24/24 at limits 24, 16 and 12, with median call times of 983, 715 and 577 ms and zero timeouts. At eight passages it retained 15/24, with six reviewed conditions excluded from the input. Reports are in `.cache/ai/batch-idle-*.json`.
+
 We keep ideas and acceptance criteria in a local `ROADMAP.md` at the repository root. Git ignores this file. We build one end-to-end feature at a time. Once it works through the website or CLI, we document how to use it here and remove the completed item from the roadmap.
 
 We maintain a single application and keep data access separate from presentation. We introduce shared abstractions when multiple parts of the app need them. Cities such as Budapest serve as test cases. The app fetches its data automatically from external sources.

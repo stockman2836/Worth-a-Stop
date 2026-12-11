@@ -70,28 +70,34 @@ export async function loadVisitorPageSnapshots(suite, directory) {
   return cases;
 }
 
-export function assessVisitorQuotes(expected, facts, { candidates = [], sent = [], noModel = false, modelUnavailable = false } = {}) {
+export function assessVisitorQuotes(expected, facts, { candidates = [], sent = [], omitted = [], noModel = false, modelUnavailable = false } = {}) {
   return expected.map(item => {
     const body = facts.filter(fact => fact.url === item.sourceUrl && normalized(fact.text).includes(item.text));
     const retained = body.some(fact => (item.context ?? []).every(text => normalized([...(fact.context ?? []), fact.text].join(' ')).includes(text)));
-    const candidate = candidates.some(text => text.includes(item.text)), sentToModel = sent.some(text => text.includes(item.text));
+    const matches = text => [item.text, ...(item.context ?? [])].every(value => text.includes(value));
+    const candidate = candidates.some(text => text.includes(item.text)), sentToModel = sent.some(matches);
+    const omittedByBatchLimit = !sentToModel && omitted.some(matches);
     let stage = null;
     if (!retained) {
       if (item.text.length > visitorQuoteLimits.body && !body.length) stage = 'paragraph-too-long';
       else if (item.context?.length && !candidates.some(text => [item.text, ...item.context].every(value => text.includes(value)))) stage = 'context-not-extracted';
       else if (!candidate && !body.length) stage = 'not-extracted';
+      else if (omittedByBatchLimit) stage = 'batch-limit';
       else if (!sentToModel) stage = noModel ? 'model-disabled' : 'fallback-not-used';
       else stage = modelUnavailable ? 'model-unavailable' : 'selection-miss';
     }
     return { id: item.id, sourceUrl: item.sourceUrl, bodyRetained: body.length > 0, retained,
-      languageMatches: body.some(fact => fact.language === item.language), candidate, sentToModel, stage };
+      languageMatches: body.some(fact => fact.language === item.language), candidate, sentToModel, omittedByBatchLimit, stage };
   });
 }
 
-export async function evaluateVisitorPages(suite, { snapshots, config, repeats = 3, timeoutMs = 1500,
+export async function evaluateVisitorPages(suite, { snapshots, config, repeats = 3, timeoutMs = 1500, maxPassages = 24,
   noModel = false, warmup = true, warm = warmLocalModel, select = selectTicketFragments, signal, onProgress = () => {} } = {}) {
   if (!validVisitorPageEvaluation(suite) || !(snapshots instanceof Map) || !Number.isInteger(repeats) || repeats < 1 || repeats > 10 ||
       timeoutMs !== 1500) throw Error('Invalid page evaluation settings; the production reader uses 1500 ms');
+  if (!Number.isInteger(maxPassages) || maxPassages < 1 || maxPassages > 24 || noModel && maxPassages !== 24) {
+    throw Error('Invalid page evaluation passage limit');
+  }
   if (!noModel) config = config ? localModelConfig({ LOCAL_AI_URL: config.url, LOCAL_AI_MODEL: config.model }) : localModelConfig();
   const startedAt = new Date().toISOString(), runs = [];
   let warmupResult = { status: 'skipped', elapsedMs: 0 }, status = 'complete';
@@ -102,7 +108,7 @@ export async function evaluateVisitorPages(suite, { snapshots, config, repeats =
   }
   rounds: for (let round = 1; round <= repeats; round++) for (const item of suite.cases) {
     if (signal?.aborted) { status = 'cancelled';break rounds; }
-    const documents = snapshots.get(item.id), sent = [], modelCalls = [], unknown = new Set(), candidates = [];
+    const documents = snapshots.get(item.id), sent = [], omitted = [], modelCalls = [], unknown = new Set(), candidates = [];
     for (const entry of new Set(documents.values())) if (entry.html) candidates.push(...visitorPublication({ url: new URL(entry.snapshot.url), html: entry.html }, { includeFragments: true }).fragments);
     const stamp = Math.max(...item.snapshots.map(snapshot => Date.parse(snapshot.retrievedAt))), started = performance.now();
     const reader = createOfficialVisitorReader({ now: () => stamp, readPage: async url => {
@@ -111,10 +117,13 @@ export async function evaluateVisitorPages(suite, { snapshots, config, repeats =
       if (entry.snapshot.state !== 'read') throw Object.assign(Error('Recorded read failure'), entry.snapshot.state === 'blocked' ? { code: 'UNLINKED_ORIGIN' } : {});
       return { url: new URL(entry.snapshot.url), html: entry.html };
     }, ...(!noModel && { selectFragments: async (input, options) => {
-      sent.push(...input.fragments.map(fragment => fragment.text));const began = performance.now();
+      const batch = { fragments: input.fragments.slice(0, maxPassages) };
+      sent.push(...batch.fragments.map(fragment => fragment.text));
+      omitted.push(...input.fragments.slice(maxPassages).map(fragment => fragment.text));
+      const began = performance.now();
       let result;
       try {
-        result = warmupResult.status === 'unavailable' ? { status: 'unavailable', reason: 'warmup', fragmentIds: [] } : await select(input, { ...options, config });
+        result = warmupResult.status === 'unavailable' ? { status: 'unavailable', reason: 'warmup', fragmentIds: [] } : await select(batch, { ...options, config });
         return result;
       } finally {
         const elapsedMs = performance.now() - began;
@@ -124,7 +133,8 @@ export async function evaluateVisitorPages(suite, { snapshots, config, repeats =
         modelCalls.push({
           status: completed && !timedOut ? result.status : 'unavailable',
           elapsedMs,
-          passages: input.fragments.length,
+          passages: batch.fragments.length,
+          omittedPassages: input.fragments.length - batch.fragments.length,
           ...(completed && !timedOut ? (result.timing && { timing: result.timing }) : { reason }),
         });
       }
@@ -136,7 +146,7 @@ export async function evaluateVisitorPages(suite, { snapshots, config, repeats =
     const citationsValid = quotes.every(fact => documents.get(fact.url)?.text.includes(normalized(fact.text)) &&
       (fact.context ?? []).every(text => documents.get(fact.url)?.headings.includes(text)) &&
       documents.get(fact.url)?.language === fact.language && fact.retrievedAt);
-    const reviewed = assessVisitorQuotes(item.expected, quotes, { candidates, sent, noModel, modelUnavailable: modelCalls.some(call => call.status === 'unavailable') });
+    const reviewed = assessVisitorQuotes(item.expected, quotes, { candidates, sent, omitted, noModel, modelUnavailable: modelCalls.some(call => call.status === 'unavailable') });
     const unwanted = assessVisitorQuotes(item.excluded ?? [], quotes).filter(value => value.retained).map(value => value.id);
     const run = { caseId: item.id, round, available: !unknown.size, readerState: result.state, elapsedMs: performance.now() - started,
       reviewComplete: reviewed.every(value => value.retained) && !unwanted.length && citationsValid && !unknown.size,
@@ -154,10 +164,11 @@ export async function evaluateVisitorPages(suite, { snapshots, config, repeats =
   return { version: 1, status, passed: status === 'complete' && runs.length === suite.cases.length * repeats && runs.every(run => run.reviewComplete),
     startedAt, finishedAt: new Date().toISOString(), model: noModel ? null : config.model,
     dataset: { sha256: createHash('sha256').update(JSON.stringify(suite)).digest('hex'), description: suite.description, cases: suite.cases.length },
-    settings: { scope: 'captured-html-quote-reader', repeats, timeoutMs, noModel, warmup }, warmup: warmupResult,
+    settings: { scope: 'captured-html-quote-reader', repeats, timeoutMs, maxPassages, noModel, warmup }, warmup: warmupResult,
     sources: suite.cases.map(({ id, website, snapshots: records }) => ({ id, website, snapshots: records })),
     summary: { attempts: runs.length, plannedAttempts: suite.cases.length * repeats, reviewedPassages: reviewed.length, retained, missing: reviewed.length - retained,
       reviewRetention: reviewed.length ? retained / reviewed.length : null, completeReviews: runs.filter(run => run.reviewComplete).length,
+      reviewedOmittedByBatchLimit: reviewed.filter(item => item.omittedByBatchLimit && !item.retained).length,
       invalidCitations: runs.filter(run => !run.citationsValid).length, unrecordedRequests: runs.reduce((sum, run) => sum + run.unrecordedUrls.length, 0),
       unwantedSelections: runs.reduce((sum, run) => sum + run.unwanted.length, 0), unknownLanguageQuotes: runs.reduce((sum, run) => sum + run.quotes.filter(quote => quote.language === 'und').length, 0),
       modelCalls: runs.reduce((sum, run) => sum + run.modelCalls.length, 0), unstableQuoteCases: quoteRepeatability.filter(item => item.repeatable === false).length },

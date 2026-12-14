@@ -56,6 +56,7 @@ export async function loadVisitorPageSnapshots(suite, directory) {
       if (data.length !== snapshot.bytes || createHash('sha256').update(data).digest('hex') !== snapshot.sha256) throw Error('Snapshot integrity mismatch: ' + item.id);
       const html = data.toString('utf8'), language = (load(html)('html').attr('lang') || 'und').trim();
       const $ = load(html);$('script,style,noscript,template,[hidden],[aria-hidden="true"]').remove();
+      $('br').replaceWith(' ');
       const headings = $('h1,h2,h3,h4,h5,h6').toArray().map(node => normalized($(node).text()));
       const entry = { snapshot, html, text: visibleText(html), headings, language: /^[a-z]{2,3}(?:-[a-zA-Z]{2,8})*$/.test(language) ? language : 'und' };
       documents.set(snapshot.requestedUrl, entry);documents.set(snapshot.url, entry);

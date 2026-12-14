@@ -4,6 +4,7 @@ import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { assessVisitorQuotes, validVisitorPageEvaluation, loadVisitorPageSnapshots, evaluateVisitorPages } from '../src/visitor-page-evaluation.mjs';
 
@@ -52,6 +53,25 @@ test('unrecorded follow-up requests stay offline and are disclosed instead of co
   const report = await evaluateVisitorPages(suite, { snapshots, repeats: 1, noModel: true });
   assert.equal(report.summary.unrecordedRequests, 1);assert.equal(report.passed, false);
   assert.deepEqual(report.runs[0].unrecordedUrls, ['https://www.snm-online.sk/']);
+});
+
+test('a line break in a published heading keeps its space during citation verification', async t => {
+  const temporaryRoot = resolve(tmpdir()), temporary = await mkdtemp(join(temporaryRoot, 'worth-page-heading-'));
+  assert.equal(dirname(resolve(temporary)), temporaryRoot);
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const body = 'General admission is free for children with an adult.';
+  const data = Buffer.from(`<html lang="en"><main><h1>Admission<br>conditions</h1><p>${body}</p></main>`);
+  const sha256 = createHash('sha256').update(data).digest('hex'), file = sha256 + '.html.gz';
+  await writeFile(join(temporary, file), gzipSync(data));
+  const reviewed = { version: 1, description: 'Heading line break regression', cases: [{
+    id: 'line-break', website: sourceUrl, snapshots: [{ requestedUrl: sourceUrl, url: sourceUrl, state: 'read',
+      retrievedAt: '2025-01-01T00:00:00Z', file, sha256, bytes: data.length }],
+    expected: [{ id: 'children', text: body, language: 'en', sourceUrl, context: ['Admission conditions'] }],
+  }] };
+  const snapshots = await loadVisitorPageSnapshots(reviewed, temporary);
+  const report = await evaluateVisitorPages(reviewed, { snapshots, repeats: 1, noModel: true });
+  assert.equal(report.passed, true);
+  assert.deepEqual(report.runs[0].quotes[0].context, ['Admission conditions']);
 });
 
 test('a reduced audit batch identifies omitted eligibility conditions before model selection', async () => {

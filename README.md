@@ -465,6 +465,23 @@ The next reader update excludes marked tables of contents, document page lists a
 
 The three-page replay with this ordering retained 24/24 without added load at both limits. Median calls took 412 ms at eight passages and 903 ms at 24. Under added GPU load, eight passages retained 40/40 across five rounds with no timeouts or reviewed unwanted selections. Its median successful call took 777 ms. The 24-passage control in the same sweep retained 20/40 and timed out in 10 of 15 calls. Under the previous ordering the eight-passage run retained 25/40, with ten reviewed conditions cut from batches before inference. The new result supports testing the smaller batch on independently reviewed publishers, especially sites that put eligibility in lists. The figures come from three previously reviewed pages and one local workload. Reports are in `.cache/ai/structure-final-*.json`.
 
+### Independent audit of published eligibility lists
+
+The independent sample froze five official sites on 14 December 2026. A review of the HTML before inference marked 15 admission conditions and 10 unrelated passages. Sources were the [National Museum of Modern Art, Kyoto](https://www.momak.go.jp/English/guide/barrierFree.html), the [National Museum of Art, Osaka](https://www.nmao.go.jp/en/visit/accessibility/?lang=en), the [Tokyo Metropolitan Teien Art Museum](https://www.teien-art-museum.ne.jp/en/visit/accessibility/), the [Berlin State Museums](https://www.smb.museum/en/plan-your-visit/concessions-free-admission/), and [MoMA ticketing](https://visit.moma.org/select?locale=en). Orsay and Prado captures were unavailable and were excluded before scoring. The frozen HTML and review manifest remain local under `.cache/visitor-pages`. The manifest is `list-audit-reviewed.json`, with SHA-256 `0844bc9a121960c40a07f10f3cec1b4272f702a67c6be678eb3a58387093989c`.
+
+Qwen3 4B ran three rounds per configuration at the 1,500 ms deadline. The load test used a second Ollama process as above, which completed 2,048 output tokens during this sweep. Median times count successful calls.
+
+| Maximum passages and workload | Conditions retained | Reviewed unwanted passages | Timeouts | Median |
+| --- | ---: | ---: | ---: | ---: |
+| 24, no added load | 15/45 | 21 | 0/15 | 576 ms |
+| 8, no added load | 15/45 | 18 | 0/15 | 406 ms |
+| 24, added GPU load | 15/45 | 21 | 6/15 | 783 ms |
+| 8, added GPU load | 15/45 | 18 | 0/15 | 773 ms |
+
+Both limits kept the five reviewed conditions on the Japanese sites in each round. Neither recovered the eight Berlin or two MoMA conditions. On Berlin's site, a linked opening-hours page filled the model input before the admission page, and the eligibility list items independently lacked their required headings. The MoMA ticketing conditions were inside a form or mixed with purchase controls, which the existing reader excludes. The unwanted passages included parking, assistance dogs and loans of strollers or wheelchairs. The experiment keeps the production limit at 24 while these coverage and selection gaps are investigated.
+
+The original reports flagged line-break headings on Teien quotations. The audit now normalizes HTML line breaks in headings consistently with the reader. Rechecking the original quotations offline found no invalid citations and left all timing and selection counts unchanged. See `.cache/ai/list-audit-{idle,loaded}-*.json` and `.cache/ai/list-audit-citation-recheck.json`.
+
 We keep ideas and acceptance criteria in a local `ROADMAP.md` at the repository root. Git ignores this file. We build one end-to-end feature at a time. Once it works through the website or CLI, we document how to use it here and remove the completed item from the roadmap.
 
 We maintain a single application and keep data access separate from presentation. We introduce shared abstractions when multiple parts of the app need them. Cities such as Budapest serve as test cases. The app fetches its data automatically from external sources.

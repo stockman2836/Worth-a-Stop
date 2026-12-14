@@ -1,6 +1,6 @@
 import { visitorQuoteText } from './official-visitor-data.mjs';
 
-const excluded = 'table,nav,header,footer,aside,form,address,script,style,noscript,template,[contenteditable],[hidden],[aria-hidden="true"],[role="navigation"],[role="banner"],[role="contentinfo"],[role="menu"],[role="complementary"]';
+const excluded = 'table,nav,header,footer,aside,form,address,script,style,noscript,template,[contenteditable],[hidden],[aria-hidden="true"],[role="navigation"],[role="banner"],[role="contentinfo"],[role="menu"],[role="complementary"],[role="menubar"],[role="doc-toc"],[role="doc-pagelist"]';
 const paragraphs = 'p,li,dd';
 const headings = 'h1,h2,h3,h4,h5,h6';
 const normalize = value => value.replace(/\s+/g, ' ').trim();

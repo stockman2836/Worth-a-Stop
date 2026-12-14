@@ -22,7 +22,14 @@ export function validFragmentSelection(result, input) {
 // truncate a condition, resolve a footnote by guessing, or send form contents.
 export function ticketFragmentCandidates($) {
   const result = [];let size = 0;
-  for (const passage of spreadVisitorPassages(visitorPassages($))) {
+  const passages = spreadVisitorPassages(visitorPassages($));
+  // Give nested prose a limited head start, then resume section coverage.
+  // List items can also contain admission rules and should still get a turn.
+  const priority = passage => passage.node.tagName === 'p' ? (passage.context?.length ?? 0) : 0;
+  const preferred = passages.filter(passage => priority(passage) > 0)
+    .sort((left, right) => priority(right) - priority(left)).slice(0, 8);
+  const preferredSet = new Set(preferred);
+  for (const passage of [...preferred, ...passages.filter(passage => !preferredSet.has(passage))]) {
     const text = visitorPassageText(passage);
     if (!validVisitorQuoteText(passage) || !candidateTicketText(text) || /[*†‡]/.test(text) || result.some(item => item.text === text) || size + text.length > 6000) continue;
     result.push({ text, quote: { text: passage.text, ...(passage.context && { context: passage.context }) } });

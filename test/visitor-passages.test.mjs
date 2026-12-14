@@ -12,9 +12,12 @@ import { assessVisitorQuotes } from '../src/visitor-page-evaluation.mjs';
 const website = 'https://museum.example/', source = 'https://www.openstreetmap.org/node/31';
 const document = html => ({ html, url: new URL(website) });
 
-test('semantic main content excludes navigation and link lists and binds headings within their content boundary', () => {
+test('semantic main content excludes navigation, document contents and page lists', () => {
   const $ = load(`<div role="navigation"><p>Adult admission costs 99 EUR.</p></div>
-    <main><h1>Visit</h1><section><h2>Children under 6</h2><p>General admission is free.</p></section>
+    <main><div role="doc-toc"><p>Administration and school tours.</p></div>
+    <div role="doc-pagelist"><p>Continue to the next page of the publication.</p></div>
+    <div role="menubar"><p>Admission and membership navigation.</p></div>
+    <h1>Visit</h1><section><h2>Children under 6</h2><p>General admission is free.</p></section>
     <section><p>Adults must bring identification.</p></section><h2>Booking</h2><p>Advance admission booking is required.</p>
     <p><a href="/map">Download our visitor map here</a></p></main>
     <aside><p>Adult admission costs 88 EUR.</p></aside>`);
@@ -26,17 +29,19 @@ test('semantic main content excludes navigation and link lists and binds heading
   ]);
 });
 
-test('nested heading wrappers retain published audience context and later sections share the candidate budget', () => {
+test('nested audience conditions precede earlier directions while published eligibility lists remain eligible', () => {
   const directions = Array.from({ length: 30 }, (_, index) => `<p>Transport route number ${index} from the station.</p>`).join('');
-  const html = `<section><h1>Visitor information</h1><h2>Directions</h2>${directions}
+  const html = `<section><h1>Visitor information</h1><h2>Directions</h2><ul><li>Walk from the train station.</li></ul>${directions}
     <div><h2>Admission</h2></div><div><h3>Children under 6</h3><p>General admission is free.</p></div>
-    <div><h3>Adults with identification</h3><p>General admission is free.</p></div></section>`;
+    <div><h3>Adults with identification</h3><p>General admission is free.</p></div>
+    <div><h3>Other visitors</h3><ul><li>Bring proof of residence.</li></ul></div></section>`;
   const candidates = ticketFragmentCandidates(load(html));
   assert.equal(candidates.length, 24);
-  assert.deepEqual(candidates.slice(1, 3).map(item => item.quote), [
+  assert.deepEqual(candidates.slice(0, 2).map(item => item.quote), [
     { text: 'General admission is free.', context: ['Visitor information', 'Admission', 'Children under 6'] },
     { text: 'General admission is free.', context: ['Visitor information', 'Admission', 'Adults with identification'] },
   ]);
+  assert(candidates.some(item => item.quote.text === 'Bring proof of residence.' && item.quote.context.includes('Other visitors')));
 });
 
 test('context never qualifies an unrelated priced body or gets truncated to fit the quote budget', () => {

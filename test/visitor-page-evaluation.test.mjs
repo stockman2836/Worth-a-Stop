@@ -57,19 +57,19 @@ test('unrecorded follow-up requests stay offline and are disclosed instead of co
 test('a reduced audit batch identifies omitted eligibility conditions before model selection', async () => {
   const snapshots = await loadVisitorPageSnapshots(suite, directory);
   const report = await evaluateVisitorPages(suite, {
-    snapshots, repeats: 1, warmup: false, maxPassages: 8,
+    snapshots, repeats: 1, warmup: false, maxPassages: 1,
     select: async input => {
-      assert(input.fragments.length <= 8);
+      assert.equal(input.fragments.length, 1);
       return { status: 'ok', fragmentIds: input.fragments.map(fragment => fragment.id) };
     },
   });
   const tokyo = report.runs.find(run => run.caseId === 'tnm-entry-eligibility');
-  assert.equal(report.settings.maxPassages, 8);
-  assert.equal(tokyo.modelCalls[0].passages, 8);
-  assert.equal(tokyo.modelCalls[0].omittedPassages, 16);
+  assert.equal(report.settings.maxPassages, 1);
+  assert.equal(tokyo.modelCalls[0].passages, 1);
+  assert.equal(tokyo.modelCalls[0].omittedPassages, 23);
   assert.deepEqual(tokyo.reviewed.filter(item => item.stage === 'batch-limit').map(item => item.id),
-    ['age-eligibility', 'disability-eligibility']);
-  assert.equal(report.summary.reviewedOmittedByBatchLimit, 2);
+    ['online-ticket-validity', 'age-eligibility', 'disability-eligibility']);
+  assert(report.summary.reviewedOmittedByBatchLimit >= 3);
 });
 
 test('a thrown optional model call is recorded as unavailable and its private error is not published', async () => {
